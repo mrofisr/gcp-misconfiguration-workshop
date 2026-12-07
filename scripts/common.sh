@@ -23,6 +23,7 @@ SERVICE_NAME="${SERVICE_NAME:-${PREFIX}-files}"
 export TF_VAR_project_id="$PROJECT_ID"
 export TF_VAR_prefix="$PREFIX"
 export TF_VAR_region="$REGION"
+export TF_VAR_memory="$MEMORY"
 
 FAILURES=0
 ASSUME_YES=0
@@ -39,6 +40,18 @@ log_warn() { printf 'WARN  %s\n' "$*"; }
 log_fail() { printf 'FAIL  %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
 
 have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+terraform_output() {
+  terraform -chdir="$TERRAFORM_DIR" output -raw "$1" 2>/dev/null || true
+}
+
+terraform_state_has() {
+  terraform -chdir="$TERRAFORM_DIR" state list 2>/dev/null | grep -qx "$1"
+}
+
+terraform_state_exists() {
+  [ -n "$(terraform -chdir="$TERRAFORM_DIR" state list 2>/dev/null || true)" ]
+}
 
 check_cmd() {
   if have_cmd "$1"; then
@@ -58,7 +71,7 @@ check_project() {
 
 check_auth() {
   local account
-  account="$(gcloud auth list --filter=disabled:false --format='value(account)' 2>/dev/null | head -n1 || true)"
+  account="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n1 || true)"
   if [ -n "$account" ]; then
     log_ok "gcloud is signed in as $account"
   else
@@ -105,7 +118,42 @@ check_mcp_config() {
   if [ -f "$config" ] && grep -q 'geminicloudassist.googleapis.com/mcp' "$config"; then
     log_ok "Antigravity MCP config contains the Gemini Cloud Assist server"
   else
-    log_warn "Antigravity MCP config not found; see participant-lab-guide.md step 1"
+    log_warn "Antigravity MCP config not found; copy .agents/mcp_config.json to ~/.gemini/config/"
+  fi
+}
+
+check_terraform_layout() {
+  local file missing=0
+  for file in main.tf versions.tf variables.tf outputs.tf gcs.tf iam.tf cloud_run.tf; do
+    if [ ! -f "$TERRAFORM_DIR/$file" ]; then
+      log_fail "terraform/$file is missing"
+      missing=1
+    fi
+  done
+  if [ -d "$TERRAFORM_DIR/modules" ]; then
+    log_fail "terraform/modules/ exists; the lab uses one flat root module"
+    missing=1
+  fi
+  if [ "$missing" -eq 0 ]; then
+    log_ok "flat Terraform service files are present"
+  fi
+}
+
+check_app_layout() {
+  local path missing=0
+  for path in \
+    "app/cmd/main.go" \
+    "app/internal/portal/portal.go" \
+    "app/internal/security/security.go" \
+    "app/internal/storage/client.go" \
+    "app/keys/lab-key.json"; do
+    if [ ! -f "$PROJECT_ROOT/$path" ]; then
+      log_fail "$path is missing"
+      missing=1
+    fi
+  done
+  if [ "$missing" -eq 0 ]; then
+    log_ok "portal cmd/internal layout is present"
   fi
 }
 
@@ -123,7 +171,7 @@ require_lab_project() {
     exit 1
   fi
   local account active
-  account="$(gcloud auth list --filter=disabled:false --format='value(account)' 2>/dev/null | head -n1 || true)"
+  account="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n1 || true)"
   if [ -z "$account" ]; then
     log_fail "Not logged in. Run: gcloud auth login"
     exit 1

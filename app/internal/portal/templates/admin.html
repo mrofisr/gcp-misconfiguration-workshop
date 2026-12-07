@@ -1,0 +1,47 @@
+{{define "content"}}
+{{template "flash" .}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Configuration</p>
+    <h1>Admin</h1>
+    <p class="lede">Inspect the runtime configuration and remove objects. Deleting an object is immediate.</p>
+  </div>
+</section>
+
+<section class="panel">
+  <dl class="facts">
+    <div><dt>Bucket</dt><dd><code>{{.Bucket}}</code></dd></div>
+    <div><dt>Service account</dt><dd><code>{{if .Account}}{{.Account}}{{else}}not set{{end}}</code></dd></div>
+    <div><dt>Activity buffer</dt><dd>20 entries, in memory</dd></div>
+    <div><dt>Upload limit</dt><dd>10 MiB</dd></div>
+  </dl>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Delete an object</h2></div>
+  {{if .Files}}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Name</th><th>Size</th><th></th></tr></thead>
+      <tbody>
+        {{range .Files}}
+        <tr>
+          <td class="break">{{.Name}}</td>
+          <td class="numeric">{{humanSize .Size}}</td>
+          <td class="actions">
+            <form method="post" action="/admin/delete"
+                  hx-post="/admin/delete" hx-target="#main" hx-confirm="Delete {{.Name}}?">
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button class="danger-button" type="submit">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+    <p class="empty">No objects to delete.</p>
+  {{end}}
+</section>
+{{end}}

@@ -1,0 +1,27 @@
+{{define "content"}}
+{{template "flash" .}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Object detail</p>
+    <h1 class="break">{{.File.Name}}</h1>
+    <p class="lede">
+      {{humanSize .File.Size}}
+      {{if .File.ContentType}} · {{.File.ContentType}}{{end}}
+      · updated {{formatTime .File.Updated}}
+    </p>
+  </div>
+  <a class="button" href="/download?name={{.File.Name}}">Download</a>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Preview</h2>
+    <a href="/files" hx-get="/files" hx-target="#main" hx-push-url="true">Back to files</a>
+  </div>
+  {{if .Binary}}
+    <p class="empty">Binary file — preview unavailable. Use Download to open it locally.</p>
+  {{else}}
+    <pre class="preview">{{.Preview}}</pre>
+  {{end}}
+</section>
+{{end}}

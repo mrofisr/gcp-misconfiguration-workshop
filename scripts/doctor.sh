@@ -10,6 +10,10 @@ check_cmd go
 check_cmd make
 if have_cmd agy; then log_ok "Antigravity CLI is installed"; else log_warn "agy is missing; install it in the first 10 minutes"; fi
 
+log_info "doctor: checking the lab layout"
+check_terraform_layout
+check_app_layout
+
 log_info "doctor: checking Google Cloud access"
 check_project
 if have_cmd gcloud; then

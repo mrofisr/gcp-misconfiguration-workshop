@@ -1,0 +1,31 @@
+{{define "content"}}
+{{template "flash" .}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Bucket contents</p>
+    <h1>Files</h1>
+    <p class="lede">Search the bucket and sort the listing. Downloads use the object's stored content type.</p>
+  </div>
+  <a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>
+</section>
+
+<form class="toolbar" method="get" action="/files" hx-get="/files" hx-target="#main" hx-push-url="true">
+  <label class="field grow">
+    <span>Search</span>
+    <input type="search" name="q" value="{{.Query}}" placeholder="Name contains…">
+  </label>
+  <label class="field">
+    <span>Sort</span>
+    <select name="sort">
+      <option value="name" {{if eq .Sort "name"}}selected{{end}}>Name</option>
+      <option value="size" {{if eq .Sort "size"}}selected{{end}}>Size</option>
+      <option value="updated" {{if eq .Sort "updated"}}selected{{end}}>Updated</option>
+    </select>
+  </label>
+  <button class="button" type="submit">Search</button>
+</form>
+
+<section class="panel">
+  {{template "fileTable" .}}
+</section>
+{{end}}

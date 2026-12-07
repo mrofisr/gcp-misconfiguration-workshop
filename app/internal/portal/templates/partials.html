@@ -1,0 +1,43 @@
+{{define "flash"}}{{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}{{end}}
+
+{{define "fileTable"}}
+{{if .Files}}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Name</th><th>Size</th><th>Content type</th><th>Updated</th><th></th></tr>
+    </thead>
+    <tbody>
+      {{range .Files}}
+      <tr>
+        <td>
+          <a href="/file?name={{.Name}}" hx-get="/file?name={{.Name}}" hx-target="#main" hx-push-url="true">{{.Name}}</a>
+        </td>
+        <td class="numeric">{{humanSize .Size}}</td>
+        <td class="muted">{{if .ContentType}}{{.ContentType}}{{else}}unknown{{end}}</td>
+        <td class="muted">{{formatTime .Updated}}</td>
+        <td class="actions"><a class="small-button" href="/download?name={{.Name}}">Download</a></td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="empty">No files yet. Upload one to get started.</p>
+{{end}}
+{{end}}
+
+{{define "recentTable"}}
+{{if .Recent}}
+<ul class="recent">
+  {{range .Recent}}
+  <li>
+    <a href="/file?name={{.Name}}" hx-get="/file?name={{.Name}}" hx-target="#main" hx-push-url="true">{{.Name}}</a>
+    <span class="muted">{{humanSize .Size}} · {{formatTime .Updated}}</span>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="empty">The bucket is empty.</p>
+{{end}}
+{{end}}

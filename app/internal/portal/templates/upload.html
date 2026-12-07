@@ -1,0 +1,22 @@
+{{define "content"}}
+{{template "flash" .}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Write an object</p>
+    <h1>Upload a file</h1>
+    <p class="lede">Maximum size is 10 MiB. The portal stores the submitted content type in Cloud Storage.</p>
+  </div>
+</section>
+
+<section class="panel narrow">
+  <form method="post" action="/upload" enctype="multipart/form-data"
+        hx-post="/upload" hx-target="#main" hx-encoding="multipart/form-data">
+    <label class="field">
+      <span>File</span>
+      <input type="file" name="file" required>
+    </label>
+    <button class="button" type="submit">Upload</button>
+  </form>
+  <p class="hint">Oversized uploads are rejected with HTTP 413 and nothing is written to the bucket.</p>
+</section>
+{{end}}

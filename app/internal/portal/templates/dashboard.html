@@ -1,0 +1,34 @@
+{{define "content"}}
+{{template "flash" .}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Lab project</p>
+    <h1>Document portal</h1>
+    <p class="lede">A deliberately insecure file portal for the GCP misconfiguration workshop.</p>
+  </div>
+  <a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>
+</section>
+
+<section class="stats">
+  <article class="stat">
+    <span class="stat-value">{{.Count}}</span>
+    <span class="stat-label">objects</span>
+  </article>
+  <article class="stat">
+    <span class="stat-value">{{.Total}}</span>
+    <span class="stat-label">stored</span>
+  </article>
+  <article class="stat stat-wide">
+    <span class="stat-value">{{.Bucket}}</span>
+    <span class="stat-label">bucket</span>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Recent files</h2>
+    <a href="/files" hx-get="/files" hx-target="#main" hx-push-url="true">View all</a>
+  </div>
+  {{template "recentTable" .}}
+</section>
+{{end}}

@@ -1,0 +1,21 @@
+{{define "content"}}
+{{template "flash" .}}
+<section class="login-wrap">
+  <div class="panel login-card">
+    <p class="eyebrow">Teaching stand-in for an identity-aware proxy</p>
+    <h1>Choose a lab user</h1>
+    <p class="lede">This is not a real login. It sets an unsigned cookie so the workshop can show one authorization helper fixing every data route.</p>
+    <form method="post" action="/login" class="stack">
+      <label class="choice">
+        <input type="radio" name="user" value="allowed" checked>
+        <span><strong>allowed</strong> — use the portal normally</span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="user" value="guest">
+        <span><strong>guest</strong> — should be rejected after the fix</span>
+      </label>
+      <button class="button" type="submit">Sign in</button>
+    </form>
+  </div>
+</section>
+{{end}}
