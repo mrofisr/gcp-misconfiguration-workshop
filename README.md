@@ -5,8 +5,8 @@ A 90-minute, hands-on workshop for people who have never used cloud before. You 
 ## Participants: start here
 
 1. Run the checkup first. It only reads; it changes nothing.
-   - macOS/Linux: from the repository root, `make doctor`
-   - Windows: use WSL or Git Bash and run the same `make doctor`
+   - macOS/Linux: from the repository root, `make check:doctor`
+   - Windows: use WSL or Git Bash and run the same `make check:doctor`
 2. Follow the walkthrough your facilitator gives you during the session.
 3. The code you inspect is in `app/` and `terraform/`. The command reference below is the same one the facilitator uses.
 
@@ -23,12 +23,12 @@ In this guide, a **bucket** is a storage folder in the cloud. **IAM** is the set
 | Objective | Where it is practiced |
 |---|---|
 | Say what a cloud bucket and an IAM permission are in plain language | Facilitator walkthrough and the `terraform/` files |
-| Run the setup check (`doctor`) and read its result | `make doctor` |
+| Run the setup check and read its result | `make check:doctor` |
 | Ask Gemini 4 to review code and explain a security problem simply | Review prompts during the session |
 | Inspect a live bucket, IAM policy, and Cloud Run service with `gcloud` | Live inspection steps |
 | Fix a public bucket and a permission that is too broad | Fix one |
 | Remove a key written into the code and unsafe request handling from the app | Fix two |
-| Check both fixes and remove the lab resources | Verification and `make destroy` |
+| Check both fixes and remove the lab resources | Verification and `make lab:destroy` |
 
 ## Cost and access
 
@@ -38,27 +38,30 @@ In this guide, a **bucket** is a storage folder in the cloud. **IAM** is the set
 
 ## Commands on every platform
 
-All four commands are available to everyone:
+All commands are available to everyone. Run `make help` for the full list.
 
 | Command | What it does | Changes Google Cloud? |
 |---|---|---|
-| `doctor` | Checks tools, sign-in, and resources that should be ready | No |
-| `plan` | Shows what the cloud setup would create | No |
-| `apply` | Creates the lab resources with Terraform, then deploys the portal code | Yes |
-| `destroy` | Removes the lab resources, including Cloud Run, with Terraform | Yes |
+| `check:doctor` | Checks tools, sign-in, and resources that should be ready | No |
+| `check:local` | Checks Terraform and Go formatting, validation, and tests | No |
+| `terraform:plan` | Shows what the cloud setup would create | No |
+| `lab:apply` | Creates the lab resources with Terraform, then deploys the portal code | Yes |
+| `lab:destroy` | Removes the lab resources, including Cloud Run, with Terraform | Yes |
+
+The finer-grained targets are `terraform:init`, `terraform:fmt`, `terraform:validate`, `terraform:apply`, `terraform:destroy`, `terraform:outputs`, `app:dev`, `app:fmt`, `app:test`, `app:build`, and `app:deploy`.
 
 Run every command from the repository root:
 
 | Platform | How to run a command |
 |---|---|
-| macOS / Linux | `make doctor`, `make plan`, `make apply`, `make destroy` |
+| macOS / Linux | `make check:doctor`, `make terraform:plan`, `make lab:apply`, `make lab:destroy` |
 | Windows | Use WSL or Git Bash, then run the same `make` commands |
 
-`make` calls the shared scripts in `scripts/`. There is no separate `task` command.
+All workflow logic is in the `Makefile`. There is no `scripts/` directory and no separate `task` command.
 
-Terraform **creates, changes, and deletes** the Cloud Run service. `apply` still builds and deploys the app code to that service. It does not create a second service, bucket, or service account. Terraform does not control the deployed image, so a later `make plan` does not try to undo it.
+Terraform **creates, changes, and deletes** the Cloud Run service. `lab:apply` still deploys the app code to that service. It does not create a second service, bucket, or service account. Terraform does not control the deployed image, so a later `make terraform:plan` does not try to undo it.
 
-Facilitators can skip the typing prompt with `make apply ARGS=--yes`. The lab project check still runs, and a wrong project always stops the command.
+Facilitators can skip the typing prompt with `make lab:apply ARGS=--yes`. The lab project check still runs, and a wrong project always stops the command.
 
 ## Repository layout
 
@@ -66,12 +69,11 @@ Facilitators can skip the typing prompt with `make apply ARGS=--yes`. The lab pr
 |---|---|---|
 | `app/` | The Go + HTMX document portal | Participants |
 | `terraform/` | The insecure cloud setup | Participants |
-| `scripts/` | The code behind `doctor`, `plan`, `apply`, and `destroy` | Participants |
-| `Makefile` | The four commands, for macOS, Linux, WSL, and Git Bash | Participants |
+| `Makefile` | All the commands, for macOS, Linux, WSL, and Git Bash | Participants |
 | `.agents/` | The Antigravity tool setup | Participants |
-| `.env.example` | The example settings file. Copy it to `.env` | Participants |
+| `terraform/terraform.tfvars.example` | The example settings file. Copy it to `terraform/terraform.tfvars` | Participants |
 
-`openspec/` and `.env` are local-only. They are not tracked in this repository, so they are absent from a clone. `openspec/` holds planning notes for maintainers. `.env` holds your local project settings.
+`openspec/` and `terraform/terraform.tfvars` are local-only. They are not tracked in this repository, so they are absent from a clone. `openspec/` holds planning notes for maintainers. `terraform/terraform.tfvars` holds all your local settings: project, region, memory, and resource names.
 
 The slide deck and its agenda (`outline.md`) are not in this source tree. They are kept on the `gh-pages` branch, which publishes the deck. Switch to that branch to present or edit it.
 
@@ -81,15 +83,16 @@ The slide deck and its agenda (`outline.md`) are not in this source tree. They a
 
 | File | Owns |
 |---|---|
-| `main.tf` | The Google provider setup and the shared names for the bucket, service, and service account |
+| `main.tf` | The Google provider setup |
 | `versions.tf` | The Terraform and Google provider version limits |
-| `variables.tf` | `project_id`, `prefix`, `region`, and `memory` |
+| `variables.tf` | `project_id`, `region`, `memory`, `bucket_name`, `service_name`, and `service_account_id` |
+| `terraform.tfvars.example` | The example settings; copy it to `terraform.tfvars` |
 | `outputs.tf` | The bucket name, service account email, service name, and service URL |
 | `gcs.tf` | The Cloud Storage bucket and its public-access setting |
 | `iam.tf` | The public bucket access, the service account, the project role, and the key |
 | `cloud_run.tf` | The Cloud Run service and who can call it |
 
-Every resource name is derived from `var.prefix` in the `main.tf` shared values, so changing the prefix renames the bucket and service together.
+Resource names are set explicitly in `terraform/terraform.tfvars` instead of being derived from a prefix. The Makefile reads that same file, so its checks and deploys use the same project, region, memory, bucket, and service as Terraform. The bucket name must be globally unique in Google Cloud.
 
 ### App layout
 
@@ -148,7 +151,7 @@ The activity feed is a short list of 20 actions, kept in memory. It starts empty
 
 - **Danger: the lab code is insecure on purpose.** Deploy it only into your **lab project**, which is the Google Cloud project the organizer gave you. Never deploy it into your own project.
 - Any `lab-key*.json` file in this repo is a **fake placeholder**, not a real key. Do not treat it as a secret or copy it into your own code.
-- `doctor` and `plan` only read. `apply` creates resources and deploys the app. `destroy` removes them. `apply` and `destroy` check the lab project and ask you to confirm before they change anything.
+- `check:doctor`, `check:local`, and `terraform:plan` only read. `lab:apply` creates resources and deploys the app. `lab:destroy` removes them. Changing targets check the lab project and ask you to confirm before they do anything.
 
 ## The vulnerable starter
 
@@ -160,7 +163,7 @@ It contains:
 
 - `terraform/` holds a flat set of files that creates a Cloud Storage bucket, public access, a robot user (service account), a very broad permission, a downloadable key, and the Cloud Run service.
 - `app/` holds a Go + HTMX document portal with a dashboard, searchable file list, previews, uploads, activity, admin delete, and a lab user sign-in.
-- `Makefile` gives you the four commands: `doctor`, `plan`, `apply`, `destroy`.
+- `Makefile` holds all the commands, such as `check:doctor`, `terraform:plan`, `lab:apply`, and `app:dev`.
 - `.agents/` holds the Antigravity tool setup. Copy `mcp_config.json` to `~/.gemini/config/` during setup. It contains no keys.
 
 ### The vulnerabilities you will find
@@ -186,8 +189,8 @@ terraform -chdir=terraform validate
 cd app && gofmt -l . && go vet ./... && go test ./... && go build ./...
 ```
 
-`terraform plan` needs lab sign-in and a configured project. The commands above check the setup without changing anything.
+`make terraform:plan` needs lab sign-in and `terraform/terraform.tfvars`. The commands above check the setup without changing anything.
 
 ### Configuration
 
-Copy `.env.example` to `.env` and fill in the lab project ID from the organizer. The commands read that file and pass the values to Terraform and Cloud Run. No password or key is stored in `.env`.
+Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars` and fill in the lab project ID from the organizer, plus the region, memory, and resource names. Terraform reads that file directly, and the Makefile reads the same values for its checks and deploys. No password or key is stored in it.

@@ -1,8 +1,8 @@
-# Cloud Run resources. The service is created by Terraform; apply.sh replaces
-# the bootstrap image with the app source built by Cloud Build.
+# Cloud Run resources. The service is created by Terraform; make app:deploy
+# replaces the bootstrap image with the app source built by Cloud Build.
 
 resource "google_cloud_run_v2_service" "service" {
-  name                = local.service_name
+  name                = var.service_name
   location            = var.region
   deletion_protection = false
 
@@ -25,7 +25,7 @@ resource "google_cloud_run_v2_service" "service" {
 
       env {
         name  = "BUCKET_NAME"
-        value = local.bucket_name
+        value = var.bucket_name
       }
 
       env {

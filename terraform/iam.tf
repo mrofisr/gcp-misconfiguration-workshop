@@ -3,7 +3,7 @@
 # VULNERABILITY 2: anyone on the internet can read the bucket.
 # FIX: delete this resource.
 resource "google_storage_bucket_iam_member" "public_viewer" {
-  bucket = local.bucket_name
+  bucket = var.bucket_name
   role   = "roles/storage.objectViewer"
   member = "allUsers"
 
@@ -14,7 +14,7 @@ resource "google_storage_bucket_iam_member" "public_viewer" {
 # FIX: delete the project-level owner binding and add a bucket-scoped
 # roles/storage.objectAdmin binding for this service account instead.
 resource "google_service_account" "lab" {
-  account_id   = local.service_account_id
+  account_id   = var.service_account_id
   display_name = "Lab app service account (intentionally over-permissive)"
 }
 

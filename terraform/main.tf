@@ -5,11 +5,5 @@ provider "google" {
   region  = var.region
 }
 
-locals {
-  bucket_name        = "${var.prefix}-files"
-  service_name       = "${var.prefix}-files"
-  service_account_id = "${var.prefix}-sa"
-}
-
+# Resource names are set in terraform.tfvars (see terraform.tfvars.example).
 # Service resources live in gcs.tf, iam.tf, and cloud_run.tf.
-# This file owns the provider and the shared names only.

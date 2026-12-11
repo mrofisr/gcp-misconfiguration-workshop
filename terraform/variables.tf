@@ -3,10 +3,19 @@ variable "project_id" {
   description = "Lab project ID provided by the organizer."
 }
 
-variable "prefix" {
+variable "bucket_name" {
   type        = string
-  default     = "gdg-semarang-lab"
-  description = "Unique prefix for bucket, service account, and service names."
+  description = "Globally unique name for the lab Cloud Storage bucket."
+}
+
+variable "service_name" {
+  type        = string
+  description = "Name for the lab Cloud Run service."
+}
+
+variable "service_account_id" {
+  type        = string
+  description = "Account ID for the lab service account."
 }
 
 variable "region" {
