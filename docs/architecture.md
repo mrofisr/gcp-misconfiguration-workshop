@@ -55,15 +55,6 @@ Cloud words are explained in the [README glossary](../README.md#glossary).
 | image built by Docker | **Artifact Registry** | ...store the packed app (container image) that Cloud Run pulls and runs. Cloud Build builds and pushes it. |
 | nothing (the emulator needs no sign-in) | **Service account (robot)** | ...prove who it is to Google Cloud. The robot's roles decide what the portal can touch: here, one bucket and one secret. |
 
-## Where the six mistakes are
+## Find the problems
 
-| ID | Service | Mistake |
-|---|---|---|
-| GCS-1 | Cloud Storage | The documents bucket is readable by anyone on the internet |
-| GCS-2 | Cloud Storage | Public access prevention (the safety lock) is off |
-| IAM-1 | IAM | The portal's robot is Owner of the whole project |
-| IAM-2 | IAM | The robot has a downloadable key that never expires |
-| SM-1 | Secret Manager | Any Google account can read the session key |
-| AR-1 | Artifact Registry | Anyone can download the portal's container image |
-
-Cloud Run being public (RUN-0) is **not** a mistake: the portal is a website. The question is always "should this be public?", not just "is it public?".
+The lab's cloud setup hides a few security problems across these services. Finding them is the workshop: start agy in the repository folder and inspect one service at a time with `/cloud-inspector`. The prompt for each service is in the [skill README](../.agents/skills/cloud-inspector/README.md#solve-one-problem-area-at-a-time). For every service, ask yourself "should this be reachable by that many people?", not just "is it reachable?".

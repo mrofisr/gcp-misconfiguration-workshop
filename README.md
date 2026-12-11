@@ -95,7 +95,7 @@ Every command is a `make` target, run from the repository root. Run `make` on it
 | `make lab:apply` | Creates your lab and deploys the portal (one prompt) | Yes |
 | `make lab:info` | Shows your lab's names and portal URL | No |
 | `make lab:score` | Scoreboard: which misconfigurations are fixed | No |
-| `make lab:score ID=GCS-1` | Checks a single finding | No |
+| `make lab:score ID=<ID>` | Re-checks one finding, by the ID agy reports | No |
 | `make attack:bucket` | What can a stranger download from the bucket? | No |
 | `make attack:registry` | Can a stranger list your container images? | No |
 | `make terraform:plan` | Does Terraform match the cloud? | No |
@@ -133,7 +133,7 @@ Each folder's README is its maintainer guide; the skill README explains how to a
 
 - **The lab's cloud setup is misconfigured on purpose.** Apply it only to the workshop project you created for it, never to a project with real data.
 - **Every document is fake.** The names and phone numbers in `seed/` are invented.
-- **Terraform state is a secret too.** Until you fix IAM-2, `terraform/terraform.tfstate` on your laptop holds a real private key for the portal's robot. It is git-ignored: never commit or share it.
+- **Terraform state is a secret too.** `terraform/terraform.tfstate` on your laptop can hold sensitive values the lab creates. It is git-ignored: never commit or share it.
 - **Upload only fake files.** The portal is public on the internet during the session.
 
 ## Cost and teardown

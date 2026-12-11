@@ -1,6 +1,6 @@
 # /cloud-inspector
 
-The agy skill participants use to find, understand, and fix the lab's cloud misconfigurations, one service at a time. This README is for people; agy reads [`SKILL.md`](SKILL.md). Cloud words are explained in the [README glossary](../../../README.md#glossary).
+The agy skill participants use to find, understand, and fix the problems hidden in the lab's cloud setup, one service at a time. This README is for people; agy reads [`SKILL.md`](SKILL.md). Cloud words are explained in the [README glossary](../../../README.md#glossary).
 
 ## Using it
 
@@ -21,27 +21,34 @@ agy replies in the language you write in, and asks for your "yes" in chat before
 For each finding of the chosen service:
 
 1. **Inspect:** run the read-only `gcloud` check and report FAIL, PASS, or INFO with the evidence.
-2. **Attacker view** (GCS-1, AR-1): `make attack:bucket` or `make attack:registry` shows `EXPOSED`.
-3. **Fix live:** after your yes, run the `gcloud` fix and check again (PASS; the attacker view now shows `BLOCKED`).
+2. **Attacker view**, where the skill offers it: a `make attack:*` command shows what a stranger can reach.
+3. **Fix live:** after your yes, run the `gcloud` fix and check again until it reports PASS.
 4. **Drift:** `make terraform:plan` shows Terraform would put the problem back.
 5. **Codify:** after your yes, edit the block at its `# lab-misconfig: <ID>` marker.
 6. **Close:** `make terraform:plan` is clean for that finding; `make lab:score` shows progress.
 
 The facilitator's word-for-word round scripts are in [docs/facilitator.md](../../../docs/facilitator.md).
 
-## The findings
+## Solve one problem area at a time
 
-| ID | Service | Finding | Terraform file |
-|---|---|---|---|
-| GCS-1 | Cloud Storage | Public documents bucket | `storage.tf` |
-| GCS-2 | Cloud Storage | Public access prevention not enforced | `storage.tf` |
-| IAM-1 | IAM | Portal robot is project Owner | `iam.tf` |
-| IAM-2 | IAM | Long-lived robot key | `iam.tf` |
-| SM-1 | Secret Manager | Secret readable by any Google account | `secrets.tf` |
-| AR-1 | Artifact Registry | Public image repository | `registry.tf` |
-| RUN-0 | Cloud Run | Portal is public: INFO only, public by design | none |
+Work through the services in this order. Each prompt starts one round for that service.
 
-`make lab:score` checks all of them without agy, and also reports CODIFY: whether `terraform plan` shows no changes.
+| Service | Type in agy |
+|---|---|
+| Cloud Storage | `/cloud-inspector please find is there any missconfig in service GCS` |
+| IAM | `/cloud-inspector check IAM for the portal robot` |
+| Secret Manager | `/cloud-inspector check Secret Manager` |
+| Artifact Registry | `/cloud-inspector check Artifact Registry` |
+| Cloud Run | `/cloud-inspector check Cloud Run` |
+
+For each answer:
+
+1. Read the report: the status, the evidence line, and why it matters.
+2. If it is a FAIL, answer `yes` to run the live fix, or `no` to ask more first.
+3. Look at the drift in `make terraform:plan`, then answer `yes` to let agy edit the Terraform file.
+4. Run `make lab:score` to see your progress. `make lab:score ID=<ID>` re-checks one finding by the ID from the report.
+
+When every service is done, `make lab:score` shows everything fixed and CODIFY PASS.
 
 ## What is in this folder
 

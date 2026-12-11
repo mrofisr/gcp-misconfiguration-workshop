@@ -49,22 +49,11 @@ One flat root module; there is no `modules/` directory.
 | `run.tf` | The Cloud Run service (public on purpose: it is a website) |
 | `outputs.tf` | Names and the portal URL, used by `make lab:info` |
 
-## The intentional misconfigurations
+## Lab markers
 
-Each one is marked with a `# lab-misconfig: <ID>` comment directly above the resource or attribute that creates it. The comment says nothing more, so the finding is discovered in the cloud, not in the code.
+Some blocks carry a `# lab-misconfig: <ID>` comment. The comment says nothing more: you discover what is wrong in the cloud with `/cloud-inspector`, not by reading the code. When the skill reaches the "codify" step, it tells you which marker to look for and what to change there.
 
-| ID | File | What the marker points at |
-|---|---|---|
-| GCS-1 | `storage.tf` | `allUsers` can read the documents bucket |
-| GCS-2 | `storage.tf` | `public_access_prevention = "inherited"` |
-| IAM-1 | `iam.tf` | The portal robot is project Owner |
-| IAM-2 | `iam.tf` | A user-managed key for the portal robot |
-| SM-1 | `secrets.tf` | `allAuthenticatedUsers` can read the session key |
-| AR-1 | `registry.tf` | `allUsers` can pull from the image repository |
-
-The narrow permissions the portal really needs (`roles/storage.objectUser` on the bucket, `roles/secretmanager.secretAccessor` on the secret) exist from the first apply, next to the resources they cover. So every fix only removes something or changes one attribute, and the portal keeps working after each fix. Nothing references a marked block, so deleting one always validates. The canonical fixes are in [`terraform-fixes.patch`](../.agents/skills/cloud-inspector/references/terraform-fixes.patch).
-
-The Cloud Run `allUsers` invoker in `run.tf` is **not** a misconfiguration: the portal is a website. It has no marker.
+Every fix only removes a block or changes one attribute, and the permissions the portal really needs are already in place, so the portal keeps working after each fix and `make terraform:validate` still passes. How to run a round is in the [skill README](../.agents/skills/cloud-inspector/README.md).
 
 ## Image and deploy
 
@@ -79,7 +68,7 @@ Terraform ignores the container image and the client fields that the deploy sets
 ## Secrets and state
 
 - The session key is generated during apply as an ephemeral value and written with `secret_data_wo` (write-only). It never appears in Terraform state.
-- The robot key from IAM-2 **does** land in `terraform.tfstate` until it is fixed. State files are secrets: they are git-ignored, so never commit or share them.
+- Terraform state can still hold sensitive values the lab creates. State files are secrets: they are git-ignored, so never commit or share them.
 
 ## Commands
 
