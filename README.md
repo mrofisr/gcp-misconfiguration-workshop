@@ -101,116 +101,33 @@ Every command is a `make` target, run from the repository root. Run `make` on it
 | `make terraform:plan` | Does Terraform match the cloud? | No |
 | `make lab:reset` | Undoes your fixes: back to the fresh, misconfigured lab | Yes |
 | `make lab:destroy` | Removes the whole lab | Yes |
-| `make dev:up` | Runs the portal on your laptop with Docker | No |
-| `make dev:logs` | Follows the local portal and emulator logs | No |
-| `make dev:down` | Stops the local portal and forgets local uploads | No |
-
-Maintainer commands: `check:local`, `check:solution`, `terraform:init`, `terraform:fmt`, `terraform:validate`, `terraform:apply`, `terraform:destroy`, `terraform:outputs`, `app:fmt`, `app:test`, `app:build`, `app:deploy`.
 
 Commands that change Google Cloud first check that gcloud points at your lab project, then ask you to type the project ID. `ARGS=--yes` skips only the typing; a wrong project always stops the command.
 
 ## Local development
 
-You can run the whole portal on your laptop with no Google Cloud account. You need only Docker (with Compose v2) and `make`; Go is not required.
+Want to see the app before the cloud? With Docker and `make` (no Google Cloud, no Go):
 
 ```sh
-make dev:up     # build and start on http://localhost:8080; Ctrl-C to stop
-make dev:logs   # in another terminal: follow the logs
-make dev:down   # stop and forget anything you uploaded
+make dev:up     # http://localhost:8080; sign in as ayu (editor) or bima (viewer); Ctrl-C to stop
+make dev:down   # stop and forget local uploads
 ```
 
-Sign in as `ayu` (editor: can upload and delete) or `bima` (viewer: can browse and download). The portal starts with the fake documents in `seed/`, the same ones the cloud lab uses. A yellow **local development** badge shows you are not in the cloud.
-
-| On your laptop | In Google Cloud |
-|---|---|
-| `storage` container (Cloud Storage emulator) | Cloud Storage bucket |
-| fixed dev-only session key | Secret Manager secret |
-| `portal` container built from `app/` | Cloud Run service, image in Artifact Registry |
-
-Saving a file under `app/` rebuilds the portal automatically. If port 8080 is busy, use another one: `make dev:up PORTAL_PORT=8081`.
-
-On Windows, clone the repository inside your WSL home folder (for example `~/gcp-misconfiguration-workshop`), not under `/mnt/c`. WSL cannot see file changes on Windows drives, so the automatic rebuild would not trigger there.
+Details (emulator, other ports, Windows notes) are in [app/README.md](app/README.md#run-it-on-your-laptop).
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
-| `app/` | The HimaDocs portal (Go + HTMX) |
-| `terraform/` | The lab's cloud setup, with the six intentional misconfigurations |
+| [`app/`](app/README.md) | The HimaDocs portal (Go + HTMX) and how to run it locally |
+| [`terraform/`](terraform/README.md) | The lab's cloud setup, with the six intentional misconfigurations |
+| [`.agents/skills/cloud-inspector/`](.agents/skills/cloud-inspector/README.md) | The agy skill and the misconfiguration catalog |
+| [`docs/`](docs/) | [Architecture tour](docs/architecture.md) and [facilitator runbook](docs/facilitator.md) |
 | `seed/` | Fake documents loaded into the portal, locally and in the cloud |
 | `docker-compose.dev.yaml` | Local development: portal plus Cloud Storage emulator |
-| `.agents/skills/cloud-inspector/` | The agy skill and the misconfiguration catalog (`references/`) |
-| `docs/` | Architecture tour and facilitator runbook |
 | `Makefile` | Every command |
 
-`openspec/` and `terraform/terraform.tfvars` are local-only and not tracked. The slide deck lives on the `gh-pages` branch.
-
-### Terraform layout
-
-`terraform/` is one flat root module. You set only `project_id` (and optionally `region`); every resource name is derived from it, so all participants get the same names.
-
-| File | Owns |
-|---|---|
-| `versions.tf` | Terraform 1.11+ and the pinned providers |
-| `providers.tf` | The Google provider and the labels on every resource |
-| `variables.tf` | `project_id`, `region`, and `memory`, with validation |
-| `locals.tf` | Resource names, labels, and the list of APIs |
-| `apis.tf` | Turning on the Google APIs the lab needs |
-| `storage.tf` | The documents bucket and who may read it |
-| `iam.tf` | The portal's robot (runtime service account) |
-| `secrets.tf` | The session-key secret, written without entering Terraform state |
-| `registry.tf` | The Artifact Registry repository for the portal image |
-| `build.tf` | The build robot and the build staging bucket |
-| `run.tf` | The Cloud Run service (public on purpose: it is a website) |
-| `outputs.tf` | Names and the portal URL, used by `make lab:info` |
-
-Each intentional misconfiguration is marked with a `# lab-misconfig: <ID>` comment. The image is built by Cloud Build and rolled out by `make lab:apply`; Terraform ignores the image afterwards, so `make terraform:plan` stays clean.
-
-### App layout
-
-```
-app/
-├── cmd/portal/main.go        # reads settings, connects the parts, starts the server
-├── internal/
-│   ├── config/               # settings from environment variables; fails fast when one is missing
-│   ├── auth/                 # demo users and roles, signed session cookie, sign-in guards
-│   ├── objectname/           # rules for safe document names
-│   ├── portal/               # routes, handlers, middleware (logs, security headers), templates
-│   │   ├── templates/        # shared layout plus one template per page
-│   │   └── static/           # app.css and htmx.min.js (htmx 2.0.11, vendored)
-│   └── storage/              # Cloud Storage access; uses the emulator when STORAGE_EMULATOR_HOST is set
-├── Dockerfile                # cross-compiled build, distroless runtime with only the binary
-├── go.mod
-└── go.sum
-```
-
-Package direction is one-way: `cmd/portal` imports `config`, `auth`, `portal`, and `storage`; `portal` imports `auth`, `objectname`, and `storage`. The app reads no key file: on Cloud Run it signs in with the service's runtime identity.
-
-| Setting | Meaning |
-|---|---|
-| `BUCKET_NAME` | The documents bucket. Required. |
-| `SESSION_KEY` | Key that signs the session cookie, at least 32 bytes. Required outside development. On Cloud Run it comes from Secret Manager. |
-| `APP_ENV` | `development` turns on the local badge and a public dev-only session key. |
-| `PORT` | Listening port. Default `8080`. |
-
-### Portal routes
-
-| Route | Purpose | Who |
-|---|---|---|
-| `GET /` | Dashboard: document count, total size, recent files | Signed in |
-| `GET /files` | Search and sort the document list | Signed in |
-| `GET /file?name=` | Document detail with a text preview | Signed in |
-| `GET /download?name=` | Download a document (always as an attachment) | Signed in |
-| `GET /activity` | Last 20 actions, refreshed every 15 seconds | Signed in |
-| `GET /admin` | Settings summary; editors also get delete buttons | Signed in |
-| `GET/POST /upload` | Upload form and upload, up to 10 MiB | Editor |
-| `POST /admin/delete` | Delete one document | Editor |
-| `GET/POST /login` | Demo sign-in: `ayu` (editor) or `bima` (viewer) | Anyone |
-| `POST /logout` | Sign out | Anyone |
-| `GET /health` | `{"status":"ok"}` and nothing else | Anyone |
-| `GET /static/` | CSS and htmx built into the binary | Anyone |
-
-Signed-out browsers are redirected to `/login`; signed-out HTMX requests get HTTP 401 with `HX-Redirect`. A viewer who tries to upload or delete gets HTTP 403. Document names that are empty, start with `/`, contain a backslash, a `..` segment, or a control character, or are longer than 1024 bytes get HTTP 400. Requests that change something from another site get HTTP 403.
+Each folder's README is its maintainer guide; the skill README explains how to add a finding. `openspec/` and `terraform/terraform.tfvars` are local-only and not tracked. The slide deck lives on the `gh-pages` branch.
 
 ## Heads-up
 
@@ -223,19 +140,4 @@ Signed-out browsers are redirected to `/login`; signed-out HTMX requests get HTT
 
 The lab costs a few cents at most, well under the $5 credit: Cloud Run scales to zero and runs at most one copy, and Cloud Build, Artifact Registry, Secret Manager, and Cloud Storage usage stays within their free tiers.
 
-At the end, always run:
-
-```sh
-make lab:destroy
-```
-
-It removes every lab resource and then checks that nothing is left. To be completely sure nothing is ever billed, you can also delete the whole project: `gcloud projects delete YOUR_PROJECT_ID`. If you skip teardown, the lab keeps a small amount of storage (a few megabytes) that slowly uses your credit, and the portal stays public on the internet.
-
-## For maintainers
-
-```sh
-make check:local      # Terraform fmt/validate and Go fmt/vet/test/build
-make check:solution   # catalog guard; run on the unfixed baseline before every release
-```
-
-Both need Terraform (and `check:local` needs Go) but no Google Cloud access. `check:local` passes at every stage of the workshop, including after participants' fixes. The catalog guard (`make check:solution`) checks the unfixed baseline, so run it before you commit lab changes, not after applying fixes. It fails when a `lab-misconfig` marker, the skill references, and the `CATALOG_IDS` list in the Makefile disagree, or when `.agents/skills/cloud-inspector/references/terraform-fixes.patch` (the canonical fixes) no longer applies and validates. The facilitator runbook, including the rehearsal checklist, is in [docs/facilitator.md](docs/facilitator.md).
+At the end, always run `make lab:destroy`. It removes every lab resource and then checks that nothing is left. To be completely sure nothing is ever billed, you can also delete the whole project: `gcloud projects delete YOUR_PROJECT_ID`. If you skip teardown, the lab keeps a small amount of storage (a few megabytes) that slowly uses your credit, and the portal stays public on the internet.
