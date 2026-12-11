@@ -14,10 +14,10 @@ Values below come from `make lab:info`: `<project>`, `<docs_bucket>`.
 **Check (read-only):**
 
 ```sh
-gcloud storage buckets get-iam-policy gs://<docs_bucket> --project=<project> --flatten="bindings[].members" --filter="bindings.members=allUsers OR bindings.members=allAuthenticatedUsers" --format="value(bindings.role,bindings.members)"
+gcloud storage buckets get-iam-policy gs://<docs_bucket> --project=<project> --flatten="bindings[].members" --format="value(bindings.role,bindings.members)"
 ```
 
-- **Pass condition:** the command prints nothing.
+- **Pass condition:** no line ends with `allUsers` or `allAuthenticatedUsers`. (This command does not support `--filter`, so it prints every binding; the other lines, such as `projectOwner:` or the portal robot, are expected.)
 - **Evidence to quote when it fails:** `roles/storage.objectViewer	allUsers`
 
 **Attacker view:** `make attack:bucket` prints `EXPOSED` and the first lines of `anggota-2026.csv` before the fix, and `BLOCKED` after it.

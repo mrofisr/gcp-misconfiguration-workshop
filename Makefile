@@ -350,7 +350,7 @@ lab\:score:
 	P='$(PROJECT_ID)'; R='$(REGION)'
 	fixed=0
 	line() { printf '%-7s %-5s %s\n' "$$1" "$$2" "$$3"; }
-	public_members() { "$$@" --project="$$P" --flatten='bindings[].members' --filter='bindings.members=allUsers OR bindings.members=allAuthenticatedUsers' --format='value(bindings.role,bindings.members)' --quiet </dev/null 2>/dev/null | tr '\t' ' ' | paste -sd ',' -; }
+	public_members() { "$$@" --project="$$P" --flatten='bindings[].members' --format='value(bindings.role,bindings.members)' --quiet </dev/null 2>/dev/null | { grep -E '[[:space:]](allUsers|allAuthenticatedUsers)$$' || true; } | tr '\t' ' ' | paste -sd ',' -; }
 	verdict() {
 	  case "$$3" in
 	    yes) line "$$1" PASS "$$2"; fixed=$$((fixed + 1)) ;;
