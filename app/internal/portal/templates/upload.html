@@ -2,9 +2,9 @@
 {{template "flash" .}}
 <section class="page-head">
   <div>
-    <p class="eyebrow">Write an object</p>
+    <p class="eyebrow">Editors only</p>
     <h1>Upload a file</h1>
-    <p class="lede">Maximum size is 10 MiB. The portal stores the submitted content type in Cloud Storage.</p>
+    <p class="lede">Maximum size is 10 MiB. Please upload only fake sample data: this is a workshop portal.</p>
   </div>
 </section>
 
@@ -17,6 +17,6 @@
     </label>
     <button class="button" type="submit">Upload</button>
   </form>
-  <p class="hint">Oversized uploads are rejected with HTTP 413 and nothing is written to the bucket.</p>
+  <p class="hint">Files over 10 MiB are refused and nothing is stored.</p>
 </section>
 {{end}}

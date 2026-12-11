@@ -1,0 +1,37 @@
+# Local development for HimaDocs. Needs only Docker with Compose v2.
+#   make dev:up    start (rebuilds the portal when app/ changes)
+#   make dev:down  stop and forget local uploads
+#
+# Local -> Google Cloud:
+#   storage (emulator)   -> Cloud Storage bucket
+#   dev-only session key -> Secret Manager secret
+#   portal container     -> Cloud Run service
+
+name: himadocs-dev
+
+services:
+  storage:
+    image: fsouza/fake-gcs-server:1.56.1
+    # Memory backend: data lives only as long as the container. The seed
+    # folder is preloaded as the bucket "local-docs".
+    command: ["-scheme", "http", "-port", "4443", "-backend", "memory", "-data", "/data", "-public-host", "storage:4443"]
+    volumes:
+      - ./seed:/data/local-docs:ro
+
+  portal:
+    build:
+      context: ./app
+    environment:
+      APP_ENV: development
+      BUCKET_NAME: local-docs
+      STORAGE_EMULATOR_HOST: storage:4443
+      PORT: "8080"
+    ports:
+      # Change the laptop-side port with PORTAL_PORT if 8080 is busy.
+      - "${PORTAL_PORT:-8080}:8080"
+    depends_on:
+      - storage
+    develop:
+      watch:
+        - action: rebuild
+          path: ./app

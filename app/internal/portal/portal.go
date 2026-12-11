@@ -1,35 +1,48 @@
-// Package portal implements the lab's HTMX document portal.
+// Package portal implements the HimaDocs HTMX document portal.
 package portal
 
 import (
 	"html/template"
+	"log/slog"
 	"net/http"
 
-	"app/internal/security"
+	"app/internal/auth"
 	"app/internal/storage"
 )
 
-// Config is the portal's runtime configuration.
-type Config struct {
-	BucketName          string
-	ServiceAccountEmail string
+// AppName is the product name shown in the page header.
+const AppName = "HimaDocs"
+
+// Options are the portal's runtime settings.
+type Options struct {
+	// BucketName is shown to signed-in users. It is never exposed anonymously.
+	BucketName string
+	// Dev turns on the "local development" badge.
+	Dev bool
 }
 
 // Server owns the portal routes, templates, and activity feed.
 type Server struct {
 	store    storage.ObjectStore
-	config   Config
+	sessions *auth.Sessions
+	opts     Options
+	logger   *slog.Logger
 	activity *ActivityLog
 	pages    map[string]*template.Template
 	static   http.Handler
-	mux      *http.ServeMux
+	handler  http.Handler
 }
 
-// New builds a portal server around an object store.
-func New(store storage.ObjectStore, cfg Config) (*Server, error) {
+// New builds a portal server around an object store and a session codec.
+func New(store storage.ObjectStore, sessions *auth.Sessions, opts Options, logger *slog.Logger) (*Server, error) {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	s := &Server{
 		store:    store,
-		config:   cfg,
+		sessions: sessions,
+		opts:     opts,
+		logger:   logger,
 		activity: NewActivityLog(20),
 	}
 	if err := s.loadTemplates(); err != nil {
@@ -39,46 +52,40 @@ func New(store storage.ObjectStore, cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// Handler returns the portal's HTTP handler.
+// Handler returns the portal's HTTP handler with every middleware applied.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return s.handler
 }
 
 func (s *Server) routes() {
-	mux := http.NewServeMux()
+	editor := func(h http.HandlerFunc) http.Handler { return auth.RequireRole(auth.Editor, h) }
 
-	// Every data route is registered on this mux, and the whole mux is wrapped
-	// in the single authorization helper. A new data route cannot bypass it.
+	// Document routes. The whole mux sits behind auth.RequireUser, so a new
+	// document route cannot be reached signed out by accident.
 	data := http.NewServeMux()
 	data.HandleFunc("GET /{$}", s.handleDashboard)
 	data.HandleFunc("GET /files", s.handleFiles)
 	data.HandleFunc("GET /file", s.handleFile)
 	data.HandleFunc("GET /download", s.handleDownload)
-	data.HandleFunc("GET /upload", s.handleUploadForm)
-	data.HandleFunc("POST /upload", s.handleUpload)
 	data.HandleFunc("GET /activity", s.handleActivity)
 	data.HandleFunc("GET /admin", s.handleAdmin)
-	data.HandleFunc("POST /admin/delete", s.handleAdminDelete)
-	mux.Handle("/", s.protected(data.ServeHTTP))
+	data.Handle("GET /upload", editor(s.handleUploadForm))
+	data.Handle("POST /upload", editor(s.handleUpload))
+	data.Handle("POST /admin/delete", editor(s.handleAdminDelete))
 
+	mux := http.NewServeMux()
+	mux.Handle("/", auth.RequireUser(data))
 	mux.HandleFunc("GET /login", s.handleLogin)
 	mux.HandleFunc("POST /login", s.handleLoginSubmit)
 	mux.HandleFunc("POST /logout", s.handleLogout)
-	// Cloud Run reserves the exact /healthz path, so /health is the
-	// reachable health endpoint. /healthz stays as a local alias.
+	// Cloud Run reserves /healthz, so the health check lives at /health.
 	mux.HandleFunc("GET /health", s.handleHealth)
-	mux.HandleFunc("GET /healthz", s.handleHealth)
-
 	mux.Handle("GET /static/", http.StripPrefix("/static/", s.static))
-	s.mux = mux
-}
 
-// protected is the single authorization choke point for portal data routes.
-func (s *Server) protected(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !security.RequireAllowedUser(w, r) {
-			return
-		}
-		next(w, r)
-	}
+	// Outermost first: identify the user, log the request, add security
+	// headers, then reject cross-origin state changes.
+	var handler http.Handler = http.NewCrossOriginProtection().Handler(mux)
+	handler = securityHeaders(handler)
+	handler = requestLog(s.logger, handler)
+	s.handler = s.sessions.Identify(handler)
 }

@@ -6,14 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"path"
 	"sort"
 	"strings"
 
-	"app/internal/security"
+	"app/internal/auth"
+	"app/internal/objectname"
 	"app/internal/storage"
 )
 
@@ -23,10 +23,17 @@ const (
 	previewBytes   = 64 << 10
 )
 
+func currentUserName(r *http.Request) string {
+	if user, ok := auth.UserFrom(r.Context()); ok {
+		return user.Name
+	}
+	return ""
+}
+
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	objects, err := s.store.List(r.Context())
 	if err != nil {
-		s.fail(w, "list objects", err)
+		s.fail(w, r, "list objects", err)
 		return
 	}
 
@@ -54,7 +61,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	objects, err := s.store.List(r.Context())
 	if err != nil {
-		s.fail(w, "list objects", err)
+		s.fail(w, r, "list objects", err)
 		return
 	}
 
@@ -82,12 +89,10 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		})
 	default:
 		sortParam = "name"
-		sort.SliceStable(objects, func(i, j int) bool {
-			return strings.ToLower(objects[i].Name) < strings.ToLower(objects[j].Name)
-		})
+		sortByName(objects)
 	}
 
-	s.activity.Add(security.CurrentUser(r), "listed", fmt.Sprintf("%d files", len(objects)))
+	s.activity.Add(currentUserName(r), "listed", fmt.Sprintf("%d files", len(objects)))
 	s.render(w, r, "files", ViewData{
 		Title: "Files",
 		Files: objects,
@@ -96,10 +101,20 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
-	name, ok := security.SafeObjectName(r.URL.Query().Get("name"))
-	if !ok || name == "" {
+// objectName validates the name from the request and writes HTTP 400 when it
+// is unsafe. Storage is never contacted for a rejected name.
+func objectName(w http.ResponseWriter, raw string) (string, bool) {
+	name, err := objectname.Validate(raw)
+	if err != nil {
 		http.Error(w, "invalid object name", http.StatusBadRequest)
+		return "", false
+	}
+	return name, true
+}
+
+func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
+	name, ok := objectName(w, r.URL.Query().Get("name"))
+	if !ok {
 		return
 	}
 
@@ -109,7 +124,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.fail(w, "stat object", err)
+		s.fail(w, r, "stat object", err)
 		return
 	}
 
@@ -121,19 +136,18 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			s.fail(w, "read object", err)
+			s.fail(w, r, "read object", err)
 			return
 		}
 		defer reader.Close()
 
 		preview, err := io.ReadAll(io.LimitReader(reader, previewBytes+1))
 		if err != nil {
-			s.fail(w, "read preview", err)
+			s.fail(w, r, "read preview", err)
 			return
 		}
 		if len(preview) > previewBytes {
-			preview = preview[:previewBytes]
-			data.Preview = string(preview) + "\n\n… preview truncated …"
+			data.Preview = string(preview[:previewBytes]) + "\n\n… preview truncated …"
 		} else {
 			data.Preview = string(preview)
 		}
@@ -141,14 +155,13 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		data.Binary = true
 	}
 
-	s.activity.Add(security.CurrentUser(r), "viewed", name)
+	s.activity.Add(currentUserName(r), "viewed", name)
 	s.render(w, r, "file", data)
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
-	name, ok := security.SafeObjectName(r.URL.Query().Get("name"))
-	if !ok || name == "" {
-		http.Error(w, "invalid object name", http.StatusBadRequest)
+	name, ok := objectName(w, r.URL.Query().Get("name"))
+	if !ok {
 		return
 	}
 
@@ -158,7 +171,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.fail(w, "read object", err)
+		s.fail(w, r, "read object", err)
 		return
 	}
 	defer reader.Close()
@@ -168,13 +181,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)})
-	if disposition != "" {
-		w.Header().Set("Content-Disposition", disposition)
-	}
-	s.activity.Add(security.CurrentUser(r), "viewed", name)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
+	s.activity.Add(currentUserName(r), "downloaded", name)
 	if _, err := io.Copy(w, reader); err != nil {
-		log.Printf("download %s: %v", name, err)
+		s.logger.Warn("download interrupted", "error", err.Error())
 	}
 }
 
@@ -214,9 +224,8 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name, ok := security.SafeObjectName(strings.TrimSpace(header.Filename))
-	if !ok || name == "" {
-		http.Error(w, "invalid object name", http.StatusBadRequest)
+	name, ok := objectName(w, strings.TrimSpace(header.Filename))
+	if !ok {
 		return
 	}
 
@@ -225,10 +234,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		contentType = http.DetectContentType(data)
 	}
 	if err := s.store.Write(r.Context(), name, bytes.NewReader(data), contentType); err != nil {
-		s.fail(w, "write object", err)
+		s.fail(w, r, "write object", err)
 		return
 	}
-	s.activity.Add(security.CurrentUser(r), "uploaded", name)
+	s.activity.Add(currentUserName(r), "uploaded", name)
 
 	if r.Header.Get("HX-Request") == "true" {
 		s.render(w, r, "upload", ViewData{
@@ -250,12 +259,10 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	objects, err := s.store.List(r.Context())
 	if err != nil {
-		s.fail(w, "list objects", err)
+		s.fail(w, r, "list objects", err)
 		return
 	}
-	sort.SliceStable(objects, func(i, j int) bool {
-		return strings.ToLower(objects[i].Name) < strings.ToLower(objects[j].Name)
-	})
+	sortByName(objects)
 	s.render(w, r, "admin", ViewData{
 		Title: "Admin",
 		Files: objects,
@@ -263,9 +270,8 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
-	name, ok := security.SafeObjectName(r.FormValue("name"))
-	if !ok || name == "" {
-		http.Error(w, "invalid object name", http.StatusBadRequest)
+	name, ok := objectName(w, r.FormValue("name"))
+	if !ok {
 		return
 	}
 
@@ -275,20 +281,18 @@ func (s *Server) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.fail(w, "delete object", err)
+		s.fail(w, r, "delete object", err)
 		return
 	}
-	s.activity.Add(security.CurrentUser(r), "deleted", name)
+	s.activity.Add(currentUserName(r), "deleted", name)
 
 	if r.Header.Get("HX-Request") == "true" {
 		objects, err := s.store.List(r.Context())
 		if err != nil {
-			s.fail(w, "list objects", err)
+			s.fail(w, r, "list objects", err)
 			return
 		}
-		sort.SliceStable(objects, func(i, j int) bool {
-			return strings.ToLower(objects[i].Name) < strings.ToLower(objects[j].Name)
-		})
+		sortByName(objects)
 		s.render(w, r, "admin", ViewData{
 			Title: "Admin",
 			Files: objects,
@@ -300,50 +304,40 @@ func (s *Server) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "login", ViewData{Title: "Sign in"})
+	s.render(w, r, "login", ViewData{Title: "Sign in", DemoUsers: auth.DemoUsers})
 }
 
 func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	user := r.FormValue("user")
-	if !security.IsLabUser(user) {
-		http.Error(w, "choose allowed or guest", http.StatusBadRequest)
+	user, ok := auth.LookupDemoUser(r.FormValue("user"))
+	if !ok {
+		http.Error(w, "choose one of the listed demo users", http.StatusBadRequest)
 		return
 	}
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     security.CookieName,
-		Value:    user,
-		Path:     "/",
-		MaxAge:   8 * 60 * 60,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	s.sessions.SetCookie(w, r, user)
+	s.activity.Add(user.Name, "signed in", string(user.Role))
 	http.Redirect(w, r, "/?flash=signed-in", http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     security.CookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	s.sessions.ClearCookie(w, r)
 	http.Redirect(w, r, "/login?flash=signed-out", http.StatusSeeOther)
 }
 
+// handleHealth answers liveness checks. It reveals no configuration.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"status": "ok",
-		"bucket": s.config.BucketName,
-	})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
-func (s *Server) fail(w http.ResponseWriter, action string, err error) {
-	log.Printf("%s: %v", action, err)
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, action string, err error) {
+	s.logger.ErrorContext(r.Context(), "request failed", "action", action, "error", err.Error())
 	http.Error(w, "the portal could not complete that request", http.StatusInternalServerError)
+}
+
+func sortByName(objects []storage.Object) {
+	sort.SliceStable(objects, func(i, j int) bool {
+		return strings.ToLower(objects[i].Name) < strings.ToLower(objects[j].Name)
+	})
 }
 
 func isTextObject(object storage.Object) bool {

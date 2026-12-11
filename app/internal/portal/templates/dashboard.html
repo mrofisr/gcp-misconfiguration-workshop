@@ -2,17 +2,17 @@
 {{template "flash" .}}
 <section class="page-head">
   <div>
-    <p class="eyebrow">Lab project</p>
-    <h1>Document portal</h1>
-    <p class="lede">A deliberately insecure file portal for the GCP misconfiguration workshop.</p>
+    <p class="eyebrow">Himpunan Mahasiswa</p>
+    <h1>Shared documents</h1>
+    <p class="lede">Proposals, budgets, meeting notes, and the member list for the student organization. Every document here is fake sample data.</p>
   </div>
-  <a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>
+  {{if .CanEdit}}<a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>{{end}}
 </section>
 
 <section class="stats">
   <article class="stat">
     <span class="stat-value">{{.Count}}</span>
-    <span class="stat-label">objects</span>
+    <span class="stat-label">documents</span>
   </article>
   <article class="stat">
     <span class="stat-value">{{.Total}}</span>

@@ -126,6 +126,26 @@ code {
   font-weight: 600;
 }
 
+.role-tag {
+  margin-left: 0.3rem;
+  color: var(--muted);
+  font-weight: 500;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+}
+
+.dev-badge {
+  margin-left: 0.5rem;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
 .link-button {
   appearance: none;
   border: 0;

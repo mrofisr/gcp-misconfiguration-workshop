@@ -1,11 +1,7 @@
-# Copy this file to terraform/terraform.tfvars and fill in the values for your lab.
-# No password or key belongs in this file.
+# Copy this file to terraform/terraform.tfvars and set your own project ID.
+# Every resource name is derived from it, so nothing else needs to change.
 
-project_id         = "your-lab-project-id"
-region             = "us-central1"
-memory             = "256Mi"
+project_id = "your-workshop-project-id"
 
-# The bucket name must be globally unique across all Google Cloud projects.
-bucket_name        = "gdg-semarang-lab-files"
-service_name       = "gdg-semarang-lab-files"
-service_account_id = "gdg-semarang-lab-sa"
+# Optional. us-central1 keeps everything in the free tier.
+# region = "us-central1"

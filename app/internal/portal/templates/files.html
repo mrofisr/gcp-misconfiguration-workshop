@@ -2,11 +2,11 @@
 {{template "flash" .}}
 <section class="page-head">
   <div>
-    <p class="eyebrow">Bucket contents</p>
+    <p class="eyebrow">All documents</p>
     <h1>Files</h1>
-    <p class="lede">Search the bucket and sort the listing. Downloads use the object's stored content type.</p>
+    <p class="lede">Search by name and sort the list. Downloads always save the file instead of opening it in the browser.</p>
   </div>
-  <a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>
+  {{if .CanEdit}}<a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>{{end}}
 </section>
 
 <form class="toolbar" method="get" action="/files" hx-get="/files" hx-target="#main" hx-push-url="true">

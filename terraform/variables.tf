@@ -1,36 +1,31 @@
 variable "project_id" {
   type        = string
-  description = "Lab project ID provided by the organizer."
-}
+  description = "Your own workshop project ID (the project you created for the lab)."
 
-variable "bucket_name" {
-  type        = string
-  description = "Globally unique name for the lab Cloud Storage bucket."
-}
-
-variable "service_name" {
-  type        = string
-  description = "Name for the lab Cloud Run service."
-}
-
-variable "service_account_id" {
-  type        = string
-  description = "Account ID for the lab service account."
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
+    error_message = "project_id must be a Google Cloud project ID: 6-30 characters, lowercase letters, digits, and hyphens, starting with a letter."
+  }
 }
 
 variable "region" {
   type        = string
   default     = "us-central1"
-  description = "Region for the lab resources."
+  description = "Region for the lab. us-central1 keeps every service in the free tier."
+
+  validation {
+    condition     = contains(["us-central1", "us-east1", "us-west1", "europe-west1", "asia-southeast1", "asia-southeast2"], var.region)
+    error_message = "region must be one of us-central1, us-east1, us-west1, europe-west1, asia-southeast1, or asia-southeast2."
+  }
 }
 
 variable "memory" {
   type        = string
   default     = "256Mi"
-  description = "Memory limit for the Cloud Run service, for example 256Mi, 512Mi, or 1Gi."
+  description = "Memory for the portal container: 128Mi, 256Mi, or 512Mi."
 
   validation {
-    condition     = can(regex("^[0-9]+(Mi|Gi)$", var.memory))
-    error_message = "The memory value must be a Cloud Run memory limit such as 256Mi, 512Mi, or 1Gi."
+    condition     = contains(["128Mi", "256Mi", "512Mi"], var.memory)
+    error_message = "memory must be 128Mi, 256Mi, or 512Mi."
   }
 }

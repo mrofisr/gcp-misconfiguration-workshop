@@ -6,40 +6,45 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
-	"log"
 	"net/http"
 	"strings"
 	"time"
 
-	"app/internal/security"
+	"app/internal/auth"
 	"app/internal/storage"
 )
 
 //go:embed templates/*.html
 var templateFiles embed.FS
 
+// static/htmx.min.js is htmx 2.0.11, vendored so the portal loads no script
+// from a third-party CDN.
+//
 //go:embed static/*
 var staticFiles embed.FS
 
 // ViewData is the shared data passed to every page or fragment.
 type ViewData struct {
-	Title   string
-	Active  string
-	User    string
-	Bucket  string
-	Flash   string
-	Error   string
-	Count   int
-	Total   string
-	Recent  []storage.Object
-	Files   []storage.Object
-	Query   string
-	Sort    string
-	File    storage.Object
-	Preview string
-	Binary  bool
-	Entries []ActivityEntry
-	Account string
+	AppName   string
+	Title     string
+	Active    string
+	User      auth.User
+	SignedIn  bool
+	CanEdit   bool
+	Dev       bool
+	Bucket    string
+	Flash     string
+	Count     int
+	Total     string
+	Recent    []storage.Object
+	Files     []storage.Object
+	Query     string
+	Sort      string
+	File      storage.Object
+	Preview   string
+	Binary    bool
+	Entries   []ActivityEntry
+	DemoUsers []auth.User
 }
 
 var templateFuncs = template.FuncMap{
@@ -94,10 +99,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, view string, dat
 		return
 	}
 
-	data.User = security.CurrentUser(r)
-	data.Bucket = s.config.BucketName
-	data.Account = s.config.ServiceAccountEmail
+	data.AppName = AppName
+	data.Dev = s.opts.Dev
 	data.Active = view
+	if user, ok := auth.UserFrom(r.Context()); ok {
+		data.User = user
+		data.SignedIn = true
+		data.CanEdit = user.CanEdit()
+		data.Bucket = s.opts.BucketName
+	}
 	if data.Flash == "" {
 		data.Flash = flashMessage(r.URL.Query().Get("flash"))
 	}
@@ -109,7 +119,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, view string, dat
 
 	var buf bytes.Buffer
 	if err := page.ExecuteTemplate(&buf, templateName, data); err != nil {
-		log.Printf("render %s: %v", view, err)
+		s.logger.Error("render failed", "view", view, "error", err.Error())
 		http.Error(w, "render failed", http.StatusInternalServerError)
 		return
 	}
@@ -122,9 +132,9 @@ func flashMessage(key string) string {
 	case "uploaded":
 		return "Upload complete."
 	case "deleted":
-		return "Object deleted."
+		return "Document deleted."
 	case "signed-in":
-		return "Signed in to the lab portal."
+		return "Signed in."
 	case "signed-out":
 		return "Signed out."
 	default:

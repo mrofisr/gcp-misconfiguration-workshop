@@ -8,7 +8,7 @@ import (
 func TestActivityLogKeepsNewestEntries(t *testing.T) {
 	log := NewActivityLog(3)
 	for i, action := range []string{"listed", "viewed", "uploaded", "deleted", "downloaded"} {
-		log.Add("allowed", action, fmt.Sprintf("target-%d", i))
+		log.Add("ayu", action, fmt.Sprintf("target-%d", i))
 	}
 
 	if got := log.Len(); got != 3 {
@@ -32,7 +32,7 @@ func TestActivityLogKeepsNewestEntries(t *testing.T) {
 
 func TestActivityLogReset(t *testing.T) {
 	log := NewActivityLog(20)
-	log.Add("allowed", "listed", "2 files")
+	log.Add("ayu", "listed", "2 files")
 	if log.Len() != 1 {
 		t.Fatalf("Len() = %d, want 1", log.Len())
 	}
@@ -48,7 +48,7 @@ func TestActivityLogReset(t *testing.T) {
 func TestActivityLogDefaultSize(t *testing.T) {
 	log := NewActivityLog(0)
 	for i := 0; i < 25; i++ {
-		log.Add("allowed", "listed", fmt.Sprintf("%d", i))
+		log.Add("ayu", "listed", fmt.Sprintf("%d", i))
 	}
 	if got := log.Len(); got != 20 {
 		t.Fatalf("Len() = %d, want the default 20", got)

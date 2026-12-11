@@ -1,0 +1,8 @@
+# FAKE SAMPLE DATA - anggaran fiktif
+pos,jumlah,satuan,harga_satuan_rp,total_rp
+Konsumsi,150,kotak,25000,3750000
+Sertifikat,150,lembar,2000,300000
+Banner,2,buah,150000,300000
+Sewa sound system,1,hari,750000,750000
+Hadiah lomba,3,paket,500000,1500000
+Total,,,,6600000

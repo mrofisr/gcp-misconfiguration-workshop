@@ -1,0 +1,11 @@
+FAKE SAMPLE DATA - notulen fiktif
+
+Notulen Rapat Pengurus
+Tanggal : 3 Oktober 2026
+Hadir   : Ayu, Bima, Citra, Dimas, Fajar
+
+1. Tech Day Kampus 2026 disetujui. Penanggung jawab: Dimas (Acara).
+2. Bendahara (Citra) menyusun anggaran paling lambat 10 Oktober.
+3. Daftar anggota dibagikan lewat portal dokumen, bukan grup chat.
+   Catatan: pastikan portal tidak bisa dibuka orang luar.
+4. Rapat berikutnya: 17 Oktober 2026.

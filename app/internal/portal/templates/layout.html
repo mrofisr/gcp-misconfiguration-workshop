@@ -3,25 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} · Lab document portal</title>
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
+  <title>{{.Title}} · {{.AppName}}</title>
   <link rel="stylesheet" href="/static/app.css">
-  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="/static/htmx.min.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" hx-get="/" hx-target="#main" hx-push-url="true">
-      <span class="brand-mark">LP</span>
-      <span>Lab document portal</span>
+    <a class="brand" href="/" {{if .SignedIn}}hx-get="/" hx-target="#main" hx-push-url="true"{{end}}>
+      <span class="brand-mark">HD</span>
+      <span>{{.AppName}}</span>
+      {{if .Dev}}<span class="dev-badge" title="Running on your laptop against the storage emulator">local development</span>{{end}}
     </a>
+    {{if .SignedIn}}
     <nav class="nav" aria-label="Portal">
       <a href="/" hx-get="/" hx-target="#main" hx-push-url="true" class="{{if eq .Active "dashboard"}}is-active{{end}}">Dashboard</a>
       <a href="/files" hx-get="/files" hx-target="#main" hx-push-url="true" class="{{if eq .Active "files"}}is-active{{end}}">Files</a>
       <a href="/activity" hx-get="/activity" hx-target="#main" hx-push-url="true" class="{{if eq .Active "activity"}}is-active{{end}}">Activity</a>
       <a href="/admin" hx-get="/admin" hx-target="#main" hx-push-url="true" class="{{if eq .Active "admin"}}is-active{{end}}">Admin</a>
     </nav>
+    {{end}}
     <div class="identity">
-      {{if .User}}
-        <span class="user-pill">{{.User}}</span>
+      {{if .SignedIn}}
+        <span class="user-pill">{{.User.Name}} <span class="role-tag">{{.User.Role}}</span></span>
         <form method="post" action="/logout">
           <button class="link-button" type="submit">Sign out</button>
         </form>
@@ -34,8 +38,8 @@
     {{template "content" .}}
   </main>
   <footer class="footer">
-    <span>Bucket <code>{{.Bucket}}</code></span>
-    <a href="/health">health</a>
+    {{if .SignedIn}}<span>Bucket <code>{{.Bucket}}</code></span>{{end}}
+    <span>All documents are fake sample data.</span>
   </footer>
 </body>
 </html>{{end}}

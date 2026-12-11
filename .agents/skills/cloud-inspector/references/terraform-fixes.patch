@@ -1,0 +1,63 @@
+--- a/terraform/iam.tf
++++ b/terraform/iam.tf
+@@ -9,14 +9,4 @@
+   depends_on = [time_sleep.apis_ready]
+ }
+ 
+-# lab-misconfig: IAM-1
+-resource "google_project_iam_member" "app_owner" {
+-  project = var.project_id
+-  role    = "roles/owner"
+-  member  = google_service_account.app.member
+-}
+ 
+-# lab-misconfig: IAM-2
+-resource "google_service_account_key" "app" {
+-  service_account_id = google_service_account.app.name
+-}
+--- a/terraform/registry.tf
++++ b/terraform/registry.tf
+@@ -9,10 +9,3 @@
+   depends_on = [time_sleep.apis_ready]
+ }
+ 
+-# lab-misconfig: AR-1
+-resource "google_artifact_registry_repository_iam_member" "public_pull" {
+-  location   = google_artifact_registry_repository.app.location
+-  repository = google_artifact_registry_repository.app.name
+-  role       = "roles/artifactregistry.reader"
+-  member     = "allUsers"
+-}
+--- a/terraform/secrets.tf
++++ b/terraform/secrets.tf
+@@ -30,9 +30,3 @@
+   member    = google_service_account.app.member
+ }
+ 
+-# lab-misconfig: SM-1
+-resource "google_secret_manager_secret_iam_member" "any_google_account" {
+-  secret_id = google_secret_manager_secret.session_key.id
+-  role      = "roles/secretmanager.secretAccessor"
+-  member    = "allAuthenticatedUsers"
+-}
+--- a/terraform/storage.tf
++++ b/terraform/storage.tf
+@@ -7,7 +7,7 @@
+   uniform_bucket_level_access = true
+ 
+   # lab-misconfig: GCS-2
+-  public_access_prevention = "inherited"
++  public_access_prevention = "enforced"
+ 
+   depends_on = [time_sleep.apis_ready]
+ }
+@@ -19,9 +19,3 @@
+   member = google_service_account.app.member
+ }
+ 
+-# lab-misconfig: GCS-1
+-resource "google_storage_bucket_iam_member" "public_read" {
+-  bucket = google_storage_bucket.docs.name
+-  role   = "roles/storage.objectViewer"
+-  member = "allUsers"
+-}
