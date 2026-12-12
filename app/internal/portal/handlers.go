@@ -435,8 +435,8 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := strings.ToLower(username) + "|" + s.sessions.ClientKey(r, username)
-	if wait, blocked := s.throttle.Blocked(key); blocked {
+	account, client := strings.ToLower(username), s.sessions.ClientKey(r, username)
+	if wait, blocked := s.throttle.Blocked(account, client); blocked {
 		minutes := int(math.Ceil(wait.Minutes()))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		s.logSignInFailed(r, username, "throttled")
@@ -450,7 +450,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	user, ok := s.opts.Accounts.Authenticate(username, password)
 	if !ok {
-		s.throttle.Fail(key)
+		s.throttle.Fail(account, client)
 		reason := "wrong"
 		if _, known := s.opts.Accounts.Lookup(username); !known {
 			reason = "unknown"
@@ -460,7 +460,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.throttle.Clear(key)
+	s.throttle.Clear(account, client)
 	s.sessions.SetCookie(w, r, user)
 	s.sessions.SetDeviceCookie(w, r, user.Name)
 	s.activity.Add(user.Name, "signed in", string(user.Role))
