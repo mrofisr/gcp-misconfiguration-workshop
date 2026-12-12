@@ -8,6 +8,7 @@ locals {
     runtime_account = "${local.app_name}-app"
     build_account   = "${local.app_name}-build"
     secret          = "${local.app_name}-session-key"
+    accounts_secret = "${local.app_name}-accounts"
     repository      = local.app_name
     docs_bucket     = "${var.project_id}-${local.app_name}-docs"
     build_bucket    = "${var.project_id}-${local.app_name}-build"

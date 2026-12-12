@@ -3,6 +3,8 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func env(values map[string]string) func(string) string {
@@ -11,6 +13,11 @@ func env(values map[string]string) func(string) string {
 
 func TestLoad(t *testing.T) {
 	longKey := strings.Repeat("k", MinSessionKeyBytes)
+	hash, err := bcrypt.GenerateFromPassword([]byte("ayu-password"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := `{"accounts":[{"username":"ayu","role":"editor","hash":"` + string(hash) + `"}]}`
 
 	tests := []struct {
 		name    string
@@ -20,7 +27,7 @@ func TestLoad(t *testing.T) {
 	}{
 		{
 			name:    "missing bucket",
-			values:  map[string]string{"SESSION_KEY": longKey},
+			values:  map[string]string{"SESSION_KEY": longKey, "PORTAL_ACCOUNTS": accounts},
 			wantErr: "BUCKET_NAME",
 		},
 		{
@@ -35,10 +42,13 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name:   "production ok",
-			values: map[string]string{"BUCKET_NAME": "b", "SESSION_KEY": longKey},
+			values: map[string]string{"BUCKET_NAME": "b", "SESSION_KEY": longKey, "PORTAL_ACCOUNTS": accounts},
 			check: func(t *testing.T, cfg Config) {
-				if cfg.Dev || cfg.Port != "8080" || string(cfg.SessionKey) != longKey {
+				if cfg.Dev || cfg.DevAccounts || cfg.Port != "8080" || string(cfg.SessionKey) != longKey {
 					t.Errorf("unexpected config: %+v", cfg)
+				}
+				if _, ok := cfg.Accounts.Authenticate("ayu", "ayu-password"); !ok {
+					t.Errorf("configured account ayu does not sign in")
 				}
 			},
 		},
@@ -46,10 +56,28 @@ func TestLoad(t *testing.T) {
 			name:   "development defaults",
 			values: map[string]string{"APP_ENV": "development", "BUCKET_NAME": "local-docs", "PORT": "9000"},
 			check: func(t *testing.T, cfg Config) {
-				if !cfg.Dev || cfg.Port != "9000" || string(cfg.SessionKey) != DevSessionKey {
+				if !cfg.Dev || !cfg.DevAccounts || cfg.Port != "9000" || string(cfg.SessionKey) != DevSessionKey {
 					t.Errorf("unexpected config: %+v", cfg)
 				}
+				if _, ok := cfg.Accounts.Authenticate("bima", "bima-local-dev"); !ok {
+					t.Errorf("dev account bima does not sign in")
+				}
 			},
+		},
+		{
+			name:    "missing accounts in production",
+			values:  map[string]string{"BUCKET_NAME": "b", "SESSION_KEY": longKey},
+			wantErr: "PORTAL_ACCOUNTS is required",
+		},
+		{
+			name:    "plain password instead of a hash",
+			values:  map[string]string{"BUCKET_NAME": "b", "SESSION_KEY": longKey, "PORTAL_ACCOUNTS": `{"accounts":[{"username":"ayu","role":"editor","hash":"hunter2"}]}`},
+			wantErr: "ayu: hash must be bcrypt",
+		},
+		{
+			name:    "invalid accounts still fail in development",
+			values:  map[string]string{"APP_ENV": "development", "BUCKET_NAME": "b", "PORTAL_ACCOUNTS": "{"},
+			wantErr: "PORTAL_ACCOUNTS is not valid JSON",
 		},
 	}
 

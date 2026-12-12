@@ -2,9 +2,12 @@
 package portal
 
 import (
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	"app/internal/auth"
 	"app/internal/storage"
@@ -19,6 +22,11 @@ type Options struct {
 	BucketName string
 	// Dev turns on the "local development" badge.
 	Dev bool
+	// Accounts are the identities that may sign in.
+	Accounts *auth.Accounts
+	// DevAccounts shows the dev credentials on the sign-in page. It is set
+	// only when the fixed dev accounts are in use.
+	DevAccounts bool
 }
 
 // Server owns the portal routes, templates, and activity feed.
@@ -28,13 +36,18 @@ type Server struct {
 	opts     Options
 	logger   *slog.Logger
 	activity *ActivityLog
+	throttle *auth.Throttle
 	pages    map[string]*template.Template
 	static   http.Handler
 	handler  http.Handler
+	now      func() time.Time
 }
 
 // New builds a portal server around an object store and a session codec.
 func New(store storage.ObjectStore, sessions *auth.Sessions, opts Options, logger *slog.Logger) (*Server, error) {
+	if opts.Accounts == nil {
+		return nil, errors.New("portal: no accounts configured")
+	}
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
@@ -44,6 +57,8 @@ func New(store storage.ObjectStore, sessions *auth.Sessions, opts Options, logge
 		opts:     opts,
 		logger:   logger,
 		activity: NewActivityLog(20),
+		throttle: auth.NewThrottle(),
+		now:      time.Now,
 	}
 	if err := s.loadTemplates(); err != nil {
 		return nil, err
@@ -80,7 +95,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	// Cloud Run reserves /healthz, so the health check lives at /health.
 	mux.HandleFunc("GET /health", s.handleHealth)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", s.static))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFonts(s.static)))
 
 	// Outermost first: identify the user, log the request, add security
 	// headers, then reject cross-origin state changes.
@@ -88,4 +103,16 @@ func (s *Server) routes() {
 	handler = securityHeaders(handler)
 	handler = requestLog(s.logger, handler)
 	s.handler = s.sessions.Identify(handler)
+}
+
+// cacheFonts marks the vendored fonts as immutable. Their file names carry
+// the font version, so an update changes the URL. Other static files keep
+// the default caching.
+func cacheFonts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "fonts/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		next.ServeHTTP(w, r)
+	})
 }

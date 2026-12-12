@@ -1,40 +1,42 @@
 {{define "content"}}
 {{template "flash" .}}
-<section class="page-head">
+<header class="page-head">
   <div>
-    <p class="eyebrow">Settings</p>
-    <h1>Admin</h1>
+    <p class="crumb">Settings</p>
+    <h1 tabindex="-1">Admin</h1>
     <p class="lede">See how the portal is set up{{if .CanEdit}} and remove documents. Deleting a document is immediate{{end}}.</p>
   </div>
-</section>
+</header>
 
-<section class="panel">
+<section class="panel" aria-labelledby="setup-title">
+  <div class="panel-head"><h2 id="setup-title">Setup</h2></div>
   <dl class="facts">
-    <div><dt>Bucket</dt><dd><code>{{.Bucket}}</code></dd></div>
-    <div><dt>Environment</dt><dd>{{if .Dev}}local development (storage emulator){{else}}Google Cloud{{end}}</dd></div>
-    <div><dt>Activity feed</dt><dd>last 20 actions, kept in memory</dd></div>
+    <div><dt>Bucket</dt><dd><code class="mono">{{.Bucket}}</code></dd></div>
+    <div><dt>Environment</dt><dd>{{if .Dev}}Local development (storage emulator){{else}}Google Cloud{{end}}</dd></div>
+    <div><dt>Activity feed</dt><dd>Last 20 actions, kept in memory</dd></div>
     <div><dt>Upload limit</dt><dd>10 MiB</dd></div>
   </dl>
 </section>
 
-<section class="panel">
-  <div class="panel-head"><h2>{{if .CanEdit}}Delete a document{{else}}Documents{{end}}</h2></div>
-  {{if not .CanEdit}}<p class="hint">Only editors can delete documents. You are signed in as a viewer.</p>{{end}}
+<section class="panel" aria-labelledby="docs-title">
+  <div class="panel-head"><h2 id="docs-title">{{if .CanEdit}}Delete a document{{else}}Documents{{end}}</h2></div>
+  {{if not .CanEdit}}<p class="note">Only editors can delete documents. You're signed in as a viewer.</p>{{end}}
   {{if .Files}}
   <div class="table-wrap">
-    <table>
-      <thead><tr><th>Name</th><th>Size</th>{{if .CanEdit}}<th></th>{{end}}</tr></thead>
+    <table class="files">
+      <thead><tr><th scope="col">Name</th><th scope="col" class="num">Size</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">Actions</span></th>{{end}}</tr></thead>
       <tbody>
         {{range .Files}}
         <tr>
-          <td class="break">{{.Name}}</td>
-          <td class="numeric">{{humanSize .Size}}</td>
+          <td class="name-td"><div class="name-cell">{{template "badge" (kind .Name .ContentType)}} <span class="mono break">{{.Name}}</span></div></td>
+          <td class="num" data-label="Size">{{humanSize .Size}}</td>
           {{if $.CanEdit}}
           <td class="actions">
             <form method="post" action="/admin/delete"
-                  hx-post="/admin/delete" hx-target="#main" hx-confirm="Delete {{.Name}}?">
+                  hx-post="/admin/delete" hx-target="#main" hx-swap="innerHTML swap:120ms"
+                  hx-confirm="Delete {{.Name}}?" data-confirm-name="{{.Name}}">
               <input type="hidden" name="name" value="{{.Name}}">
-              <button class="danger-button" type="submit">Delete</button>
+              <button class="button danger small" type="submit" aria-label="Delete {{.Name}}"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span></button>
             </form>
           </td>
           {{end}}

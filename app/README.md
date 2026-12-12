@@ -17,7 +17,8 @@ make dev:down   # stop and forget anything you uploaded
 | On your laptop | In Google Cloud |
 |---|---|
 | `storage` container (Cloud Storage emulator) | Cloud Storage bucket |
-| fixed dev-only session key | Secret Manager secret |
+| fixed dev-only session key | Secret Manager secret `doc-portal-session-key` |
+| fixed dev-only accounts (`ayu-local-dev`, `bima-local-dev`) | Secret Manager secret `doc-portal-accounts` (password hashes) |
 | `portal` container built from `app/` | Cloud Run service, image in Artifact Registry |
 
 - Saving a file under `app/` rebuilds the portal automatically.
@@ -26,12 +27,19 @@ make dev:down   # stop and forget anything you uploaded
 
 ## Users and roles
 
-The sign-in page is a demo sign-in: no password, pick a user. The session cookie is signed (HMAC-SHA256) with `SESSION_KEY`, expires after 8 hours, and is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS, so it cannot be faked or edited.
+Sign in with a username and password. There are two fixed accounts:
 
 | User | Role | Can |
 |---|---|---|
 | `ayu` | editor | browse, preview, download, upload, delete |
 | `bima` | viewer | browse, preview, download |
+
+- **Passwords.** In a cloud lab, Terraform generates a random password for each account and stores only their bcrypt hashes in the secret `doc-portal-accounts`. Run `make lab:passwords` to see yours; don't show its output on a projector. On your laptop the passwords are `ayu-local-dev` and `bima-local-dev`, and the local sign-in page lists them.
+- **Checks.** Passwords are compared against salted bcrypt hashes (cost 10 or more). An unknown username and a wrong password get the same message, "Wrong username or password.", and take the same time.
+- **Throttling.** After 5 failed attempts for one username from one browser or network within 15 minutes, further attempts get HTTP 429 until the window ends. A browser that has signed in before gets a signed `portal_device` cookie, so it is counted separately from everyone else on the same network.
+- **Return to the page you asked for.** A signed-out visit to a page sends you to `/login?next=…`, and you land back on that page after signing in. Only paths on the portal itself are accepted.
+- **Session cookie.** It is signed (HMAC-SHA256) with `SESSION_KEY`, expires after 8 hours, and is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS. It is accepted only while its account still exists with the same role. Without the key it cannot be faked or edited.
+- **Rotating passwords.** Replace the password in Terraform and bump the secret version, then redeploy: `terraform -chdir=terraform apply -replace='random_password.portal["ayu"]'` after raising `secret_data_wo_version` in `terraform/accounts.tf`.
 
 ## Routes
 
@@ -39,20 +47,21 @@ The sign-in page is a demo sign-in: no password, pick a user. The session cookie
 |---|---|---|
 | `GET /` | Dashboard: document count, total size, recent files | Signed in |
 | `GET /files` | Search and sort the document list | Signed in |
-| `GET /file?name=` | Document detail with a text preview (up to 64 KiB) | Signed in |
+| `GET /file?name=[&view=raw]` | Document detail with a preview of the first 64 KiB: a table for CSV (`view=raw` shows the text), numbered lines for text, the image for a PNG, JPEG, GIF or WebP up to 1 MiB | Signed in |
 | `GET /download?name=` | Download a document (always as an attachment) | Signed in |
 | `GET /activity` | Last 20 actions, refreshed every 15 seconds | Signed in |
 | `GET /admin` | Settings summary; editors also get delete buttons | Signed in |
 | `GET/POST /upload` | Upload form and upload, up to 10 MiB | Editor |
 | `POST /admin/delete` | Delete one document | Editor |
-| `GET/POST /login` | Demo sign-in | Anyone |
+| `GET/POST /login[?next=]` | Sign-in form and password check; returns to `next` (a portal path) | Anyone |
 | `POST /logout` | Sign out | Anyone |
 | `GET /health` | `{"status":"ok"}` and nothing else | Anyone |
 | `GET /static/` | CSS and htmx built into the binary | Anyone |
 
 Request rules:
 
-- Signed-out browsers are redirected to `/login`; signed-out HTMX requests get HTTP 401 with `HX-Redirect: /login`.
+- Signed-out browsers are redirected to `/login?next=<the page>`; signed-out HTMX requests get HTTP 401 with `HX-Redirect: /login`.
+- A sign-in with empty fields gets HTTP 400, wrong credentials HTTP 401, and too many failures HTTP 429 with `Retry-After`.
 - A viewer who tries to upload or delete gets HTTP 403.
 - Document names that are empty, start with `/`, contain a backslash, a `..` segment, or a control character, or are longer than 1024 bytes get HTTP 400, before storage is contacted.
 - Uploads over 10 MiB get HTTP 413 and nothing is stored.
@@ -67,14 +76,15 @@ The portal loads one HTMX page and swaps in small parts built on the server. A r
 |---|---|
 | `BUCKET_NAME` | The documents bucket. Required. |
 | `SESSION_KEY` | Key that signs the session cookie, at least 32 bytes. Required outside development. On Cloud Run it comes from Secret Manager. |
-| `APP_ENV` | `development` turns on the local badge and a public dev-only session key. |
+| `PORTAL_ACCOUNTS` | The accounts as JSON: `{"accounts":[{"username":"ayu","role":"editor","hash":"$2a$10$…"}]}`. Hashes must be bcrypt with cost 10 or more, and at least one account must be an editor. Required outside development. On Cloud Run it comes from the secret `doc-portal-accounts`. |
+| `APP_ENV` | `development` turns on the local badge, a public dev-only session key and, when `PORTAL_ACCOUNTS` is unset, the dev accounts. |
 | `PORT` | Listening port. Default `8080`. |
 
-The portal refuses to start, with a JSON error naming the setting, when a required setting is missing. `STORAGE_EMULATOR_HOST` (set by the compose file) points the storage client at the emulator; otherwise it signs in with Application Default Credentials, which on Cloud Run is the service's runtime identity. The app reads no key file.
+The portal refuses to start, with a JSON error naming the setting, when a required setting is missing or invalid. That includes a `PORTAL_ACCOUNTS` with a plain password instead of a hash. An older lab that gets a new image before its Terraform is updated (for example `make app:deploy` alone) therefore fails at start, and Cloud Run keeps serving the previous revision: run `make lab:apply`, which applies Terraform before it deploys. `STORAGE_EMULATOR_HOST` (set by the compose file) points the storage client at the emulator; otherwise it signs in with Application Default Credentials, which on Cloud Run is the service's runtime identity. The app reads no key file.
 
 ## Logs and health
 
-Each request writes one JSON line to stdout with `severity`, `message`, `method`, `path`, `status`, `latency_ms`, and `user`, which Cloud Logging understands. Cookies, session keys, and query strings are never logged. `GET /health` is the liveness check (Cloud Run reserves `/healthz`).
+Each request writes one JSON line to stdout with `severity`, `message`, `method`, `path`, `status`, `latency_ms`, and `user`, which Cloud Logging understands. A failed sign-in also writes a `sign-in failed` line with the username and a reason (`unknown`, `wrong` or `throttled`). Cookies, passwords, session keys, and query strings are never logged. `GET /health` is the liveness check (Cloud Run reserves `/healthz`).
 
 ## Code layout
 

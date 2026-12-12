@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	cloud.google.com/go/storage v1.71.1
+	golang.org/x/crypto v0.59.0
 	google.golang.org/api v0.317.0
 )
 
@@ -41,7 +42,6 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

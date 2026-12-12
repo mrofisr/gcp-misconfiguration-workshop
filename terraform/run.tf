@@ -39,6 +39,17 @@ resource "google_cloud_run_v2_service" "portal" {
         }
       }
 
+      # Usernames, roles and bcrypt hashes; no plain passwords.
+      env {
+        name = "PORTAL_ACCOUNTS"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.accounts.secret_id
+            version = "latest"
+          }
+        }
+      }
+
       resources {
         limits = {
           cpu    = "1"
@@ -61,6 +72,8 @@ resource "google_cloud_run_v2_service" "portal" {
   depends_on = [
     google_secret_manager_secret_version.session_key,
     google_secret_manager_secret_iam_member.app_accessor,
+    google_secret_manager_secret_version.accounts,
+    google_secret_manager_secret_iam_member.accounts_app_accessor,
   ]
 }
 

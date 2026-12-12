@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -109,7 +110,8 @@ func (f *fakeStore) callCount() int {
 }
 
 var (
-	testSessions = auth.NewSessions([]byte(strings.Repeat("k", 32)))
+	testAccounts = auth.DevAccounts()
+	testSessions = auth.NewSessions([]byte(strings.Repeat("k", 32)), testAccounts)
 	ayu          = auth.User{Name: "ayu", Role: auth.Editor}
 	bima         = auth.User{Name: "bima", Role: auth.Viewer}
 )
@@ -127,6 +129,9 @@ func newTestServer(t *testing.T, opts Options) testServer {
 	store.add("beta.bin", "application/octet-stream", []byte{0x00, 0x01, 0x02})
 	if opts.BucketName == "" {
 		opts.BucketName = "test-bucket"
+	}
+	if opts.Accounts == nil {
+		opts.Accounts = testAccounts
 	}
 	logs := &bytes.Buffer{}
 	server, err := New(store, testSessions, opts, NewLogger(logs))
@@ -198,7 +203,7 @@ func TestSignedOutVisitorsAreSentToSignIn(t *testing.T) {
 	server := newTestServer(t, Options{})
 	for _, target := range []string{"/", "/files", "/file?name=alpha.txt", "/download?name=alpha.txt", "/activity", "/admin", "/upload"} {
 		response := server.do(req{target: target})
-		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/login" {
+		if response.Code != http.StatusSeeOther || !strings.HasPrefix(response.Header().Get("Location"), "/login") {
 			t.Errorf("%s: status %d location %q, want redirect to /login", target, response.Code, response.Header().Get("Location"))
 		}
 	}
@@ -211,7 +216,7 @@ func TestSignedOutVisitorsAreSentToSignIn(t *testing.T) {
 
 func TestForgedCookieIsSignedOut(t *testing.T) {
 	server := newTestServer(t, Options{})
-	other := auth.NewSessions([]byte(strings.Repeat("x", 32))).Encode(ayu)
+	other := auth.NewSessions([]byte(strings.Repeat("x", 32)), testAccounts).Encode(ayu)
 	response := server.do(req{target: "/", headers: map[string]string{"Cookie": auth.CookieName + "=" + other}})
 	if response.Code != http.StatusSeeOther {
 		t.Fatalf("forged cookie status = %d, want 303 to sign-in", response.Code)
@@ -243,29 +248,48 @@ func TestViewerIsReadOnly(t *testing.T) {
 	}
 }
 
+func login(server testServer, username, password string, headers map[string]string) *httptest.ResponseRecorder {
+	all := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	for k, v := range headers {
+		all[k] = v
+	}
+	body := url.Values{"username": {username}, "password": {password}}
+	if next, ok := headers["next"]; ok {
+		body.Set("next", next)
+		delete(all, "next")
+	}
+	return server.do(req{method: http.MethodPost, target: "/login", body: strings.NewReader(body.Encode()), headers: all})
+}
+
 func TestSignInAndOut(t *testing.T) {
 	server := newTestServer(t, Options{})
 
-	login := server.do(req{method: http.MethodPost, target: "/login", body: strings.NewReader("user=bima"), headers: form})
-	if login.Code != http.StatusSeeOther {
-		t.Fatalf("login status = %d, want 303", login.Code)
+	signedIn := login(server, "bima", "bima-local-dev", nil)
+	if signedIn.Code != http.StatusSeeOther || signedIn.Header().Get("Location") != "/?flash=signed-in" {
+		t.Fatalf("login = %d %q, want 303 to /?flash=signed-in", signedIn.Code, signedIn.Header().Get("Location"))
 	}
-	cookies := login.Result().Cookies()
-	if len(cookies) == 0 || cookies[0].Name != auth.CookieName {
-		t.Fatalf("login cookies = %#v", cookies)
+	var session, device *http.Cookie
+	for _, cookie := range signedIn.Result().Cookies() {
+		switch cookie.Name {
+		case auth.CookieName:
+			session = cookie
+		case auth.DeviceCookieName:
+			device = cookie
+		}
 	}
-	if user, ok := testSessions.Decode(cookies[0].Value); !ok || user != bima {
+	if session == nil || device == nil {
+		t.Fatalf("login cookies = %#v", signedIn.Result().Cookies())
+	}
+	if user, ok := testSessions.Decode(session.Value); !ok || user != bima {
 		t.Fatalf("login cookie decodes to %v %v, want bima", user, ok)
+	}
+	if entries := server.activity.Recent(); len(entries) == 0 || entries[0].Action != "signed in" || entries[0].User != "bima" {
+		t.Errorf("no signed-in activity entry: %+v", entries)
 	}
 
 	dashboard := server.do(req{target: "/", as: &bima})
 	if !strings.Contains(dashboard.Body.String(), "bima") || !strings.Contains(dashboard.Body.String(), "viewer") {
 		t.Errorf("dashboard does not show the signed-in user and role")
-	}
-
-	unknown := server.do(req{method: http.MethodPost, target: "/login", body: strings.NewReader("user=mallory"), headers: form})
-	if unknown.Code != http.StatusBadRequest || len(unknown.Result().Cookies()) != 0 {
-		t.Errorf("unknown user: status %d cookies %d, want 400 and none", unknown.Code, len(unknown.Result().Cookies()))
 	}
 
 	logout := server.do(req{method: http.MethodPost, target: "/logout", as: &bima})
@@ -274,15 +298,93 @@ func TestSignInAndOut(t *testing.T) {
 	}
 }
 
-func TestLoginPageListsDemoUsers(t *testing.T) {
-	body := newTestServer(t, Options{}).do(req{target: "/login"}).Body.String()
-	for _, want := range []string{"Demo sign-in", "ayu", "bima", "editor", "viewer"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("login page missing %q", want)
+func TestSignInFailures(t *testing.T) {
+	server := newTestServer(t, Options{})
+
+	empty := login(server, "ayu", "", nil)
+	if empty.Code != http.StatusBadRequest || !strings.Contains(empty.Body.String(), "Enter your username and password.") || len(empty.Result().Cookies()) != 0 {
+		t.Errorf("empty password: %d", empty.Code)
+	}
+
+	wrong := login(server, "ayu", "nope", nil)
+	unknown := login(server, "mallory", "nope", nil)
+	for name, response := range map[string]*httptest.ResponseRecorder{"wrong": wrong, "unknown": unknown} {
+		if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), "Wrong username or password.") || len(response.Result().Cookies()) != 0 {
+			t.Errorf("%s: %d cookies %d", name, response.Code, len(response.Result().Cookies()))
 		}
 	}
-	if strings.Contains(body, "test-bucket") {
-		t.Errorf("login page reveals the bucket name to anonymous visitors")
+	if !strings.Contains(wrong.Body.String(), `value="ayu"`) {
+		t.Errorf("failed sign-in did not keep the username")
+	}
+	if strings.Contains(server.logs.String(), "nope") {
+		t.Errorf("a log line contains the submitted password")
+	}
+	if !strings.Contains(server.logs.String(), `"message":"sign-in failed"`) || !strings.Contains(server.logs.String(), `"reason":"unknown"`) {
+		t.Errorf("failed sign-ins are not logged")
+	}
+}
+
+func TestSignInThrottle(t *testing.T) {
+	server := newTestServer(t, Options{})
+	client := map[string]string{"X-Forwarded-For": "203.0.113.7"}
+	for i := 0; i < auth.ThrottleMaxFailures; i++ {
+		if got := login(server, "ayu", "wrong", client).Code; got != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d", i+1, got)
+		}
+	}
+	locked := login(server, "ayu", "ayu-local-dev", client)
+	if locked.Code != http.StatusTooManyRequests || locked.Header().Get("Retry-After") != "900" ||
+		!strings.Contains(locked.Body.String(), "Too many attempts. Try again in 15 minutes.") || len(locked.Result().Cookies()) != 0 {
+		t.Errorf("locked attempt = %d Retry-After %q", locked.Code, locked.Header().Get("Retry-After"))
+	}
+	other := login(server, "ayu", "ayu-local-dev", map[string]string{"X-Forwarded-For": "198.51.100.4"})
+	if other.Code != http.StatusSeeOther {
+		t.Errorf("another client was blocked: %d", other.Code)
+	}
+}
+
+func TestSignInReturnsToTheRequestedPage(t *testing.T) {
+	server := newTestServer(t, Options{})
+	redirect := server.do(req{target: "/file?name=alpha.txt"})
+	if got := redirect.Header().Get("Location"); got != "/login?next=%2Ffile%3Fname%3Dalpha.txt" {
+		t.Fatalf("signed-out deep link Location = %q", got)
+	}
+	page := server.do(req{target: "/login?next=%2Ffile%3Fname%3Dalpha.txt"}).Body.String()
+	if !strings.Contains(page, `name="next" value="/file?name=alpha.txt"`) {
+		t.Errorf("sign-in page does not carry next")
+	}
+	deep := login(server, "ayu", "ayu-local-dev", map[string]string{"next": "/file?name=alpha.txt"})
+	if got := deep.Header().Get("Location"); got != "/file?name=alpha.txt&flash=signed-in" {
+		t.Errorf("deep link redirect = %q", got)
+	}
+	for _, next := range []string{"//evil.example/", "https://evil.example/", `/\evil.example`} {
+		offsite := login(server, "ayu", "ayu-local-dev", map[string]string{"next": next})
+		if got := offsite.Header().Get("Location"); got != "/?flash=signed-in" {
+			t.Errorf("next=%q redirected to %q", next, got)
+		}
+	}
+	if got := server.do(req{target: "/login", as: &ayu}); got.Code != http.StatusSeeOther || got.Header().Get("Location") != "/" {
+		t.Errorf("signed-in /login = %d %q", got.Code, got.Header().Get("Location"))
+	}
+}
+
+func TestSignInPageCredentials(t *testing.T) {
+	cloud := newTestServer(t, Options{}).do(req{target: "/login"}).Body.String()
+	for _, want := range []string{"Sign in", `autocomplete="username"`, `autocomplete="current-password"`, `aria-pressed="false"`} {
+		if !strings.Contains(cloud, want) {
+			t.Errorf("sign-in page missing %q", want)
+		}
+	}
+	for _, leak := range []string{"ayu", "bima", "test-bucket", "alpha.txt", "local-dev"} {
+		if strings.Contains(cloud, leak) {
+			t.Errorf("cloud sign-in page reveals %q", leak)
+		}
+	}
+	dev := newTestServer(t, Options{Dev: true, DevAccounts: true}).do(req{target: "/login"}).Body.String()
+	for _, want := range []string{"Local development only", "ayu-local-dev", "bima-local-dev"} {
+		if !strings.Contains(dev, want) {
+			t.Errorf("dev sign-in page missing %q", want)
+		}
 	}
 }
 
@@ -411,10 +513,10 @@ func TestCrossSiteStateChangesAreBlocked(t *testing.T) {
 		t.Errorf("cross-site delete removed the object")
 	}
 
-	login := server.do(req{method: http.MethodPost, target: "/login", body: strings.NewReader("user=ayu"),
+	crossLogin := server.do(req{method: http.MethodPost, target: "/login", body: strings.NewReader("username=ayu&password=ayu-local-dev"),
 		headers: map[string]string{"Content-Type": form["Content-Type"], "Sec-Fetch-Site": "cross-site"}})
-	if login.Code != http.StatusForbidden {
-		t.Errorf("cross-site login = %d, want 403", login.Code)
+	if crossLogin.Code != http.StatusForbidden {
+		t.Errorf("cross-site login = %d, want 403", crossLogin.Code)
 	}
 }
 
@@ -495,5 +597,56 @@ func TestAdminHidesServiceAccount(t *testing.T) {
 	body := newTestServer(t, Options{}).do(req{target: "/admin", as: &ayu}).Body.String()
 	if strings.Contains(strings.ToLower(body), "service account") || strings.Contains(body, "iam.gserviceaccount.com") {
 		t.Errorf("admin page mentions a service account")
+	}
+}
+
+// App-security pass (docs/app-security.md): the remaining state-changing
+// routes refuse cross-site requests and viewers, and stored markup is never
+// rendered.
+func TestAppSecurityPass(t *testing.T) {
+	server := newTestServer(t, Options{})
+	crossSite := func(contentType string) map[string]string {
+		return map[string]string{"Content-Type": contentType, "Sec-Fetch-Site": "cross-site"}
+	}
+
+	body, contentType := multipartBody(t, "cross.txt", []byte("x"))
+	if got := server.do(req{method: http.MethodPost, target: "/upload", body: body, as: &ayu, headers: crossSite(contentType)}).Code; got != http.StatusForbidden {
+		t.Errorf("cross-site upload = %d, want 403", got)
+	}
+	if got := server.do(req{method: http.MethodPost, target: "/logout", as: &ayu, headers: crossSite(form["Content-Type"])}).Code; got != http.StatusForbidden {
+		t.Errorf("cross-site logout = %d, want 403", got)
+	}
+
+	body, contentType = multipartBody(t, "viewer.txt", []byte("x"))
+	if got := server.do(req{method: http.MethodPost, target: "/upload", body: body, as: &bima, headers: map[string]string{"Content-Type": contentType}}).Code; got != http.StatusForbidden {
+		t.Errorf("viewer upload = %d, want 403", got)
+	}
+	if _, err := server.store.Stat(context.Background(), "viewer.txt"); err == nil {
+		t.Errorf("viewer upload stored the file")
+	}
+
+	for name, data := range map[string]string{
+		"evil.svg":  `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script></svg>`,
+		"evil.html": `<script>alert(3)</script><img src=x onerror=alert(4)>`,
+	} {
+		body, contentType := multipartBody(t, name, []byte(data))
+		if got := server.do(req{method: http.MethodPost, target: "/upload", body: body, as: &ayu, headers: map[string]string{"Content-Type": contentType}}).Code; got >= 400 {
+			t.Fatalf("upload %s = %d", name, got)
+		}
+		page := server.do(req{target: "/file?name=" + name, as: &ayu}).Body.String()
+		for _, raw := range []string{"<script>alert", "onload=\"alert", "onerror=alert", "<svg xmlns"} {
+			if strings.Contains(page, raw) {
+				t.Errorf("%s preview renders stored markup %q", name, raw)
+			}
+		}
+		download := server.do(req{target: "/download?name=" + name, as: &ayu})
+		if !strings.HasPrefix(download.Header().Get("Content-Disposition"), "attachment") || download.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s download is not a nosniff attachment", name)
+		}
+	}
+
+	big := strings.NewReader("username=ayu&password=" + strings.Repeat("a", 8<<10))
+	if got := server.do(req{method: http.MethodPost, target: "/login", body: big, headers: form}).Code; got != http.StatusBadRequest {
+		t.Errorf("oversized sign-in body = %d, want 400", got)
 	}
 }

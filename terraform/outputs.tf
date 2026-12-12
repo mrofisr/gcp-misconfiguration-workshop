@@ -43,6 +43,20 @@ output "secret_name" {
   value       = google_secret_manager_secret.session_key.secret_id
 }
 
+output "accounts_secret_name" {
+  description = "Secret that holds the portal's accounts (bcrypt hashes only)."
+  value       = google_secret_manager_secret.accounts.secret_id
+}
+
+output "portal_sign_in" {
+  description = "Sign-in usernames and passwords for this lab. Print with `make lab:passwords`; never on a projector."
+  sensitive   = true
+  value = join("\n", [
+    for username, role in local.portal_accounts :
+    format("%-5s %-7s %s", username, role, random_password.portal[username].result)
+  ])
+}
+
 output "repository" {
   description = "Artifact Registry repository for the portal image."
   value       = google_artifact_registry_repository.app.repository_id

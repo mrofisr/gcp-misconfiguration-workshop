@@ -1,19 +1,48 @@
 {{define "content"}}
-{{template "flash" .}}
-<section class="login-wrap">
-  <div class="panel login-card">
-    <p class="eyebrow">Demo sign-in</p>
-    <h1>Choose a demo user</h1>
-    <p class="lede">This is a demo sign-in for the workshop: no password needed. The portal signs your session so it cannot be faked.</p>
-    <form method="post" action="/login" class="stack">
-      {{range $i, $u := .DemoUsers}}
-      <label class="choice">
-        <input type="radio" name="user" value="{{$u.Name}}" {{if eq $i 0}}checked{{end}}>
-        <span><strong>{{$u.Name}}</strong> · {{$u.Role}} — {{if $u.CanEdit}}can upload and delete{{else}}can browse and download{{end}}</span>
-      </label>
-      {{end}}
-      <button class="button" type="submit">Sign in</button>
+<section class="signin">
+  <div class="signin-card">
+    {{template "flash" .}}
+    <div class="signin-brand">
+      {{template "logo"}}
+      <span class="wordmark">{{.AppName}}</span>
+    </div>
+    <h1 tabindex="-1">Sign in</h1>
+    <p class="lede">Use your HimaDocs account to open the shared documents.</p>
+
+    {{if .LoginError}}<div id="login-error" class="banner banner-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>{{.LoginError}}</span></div>{{end}}
+
+    <form class="signin-form" method="post" action="/login" data-login novalidate>
+      <input type="hidden" name="next" value="{{.Next}}">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required value="{{.LoginUsername}}"{{if not .LoginError}} autofocus{{end}}{{if .LoginError}} aria-describedby="login-error"{{end}}>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="password-wrap">
+          <input id="password" name="password" type="password" autocomplete="current-password" required{{if .LoginError}} aria-describedby="login-error" data-autofocus autofocus{{end}}>
+          <button class="icon-button password-toggle" type="button" aria-controls="password" aria-pressed="false" aria-label="Show password" data-password-toggle hidden>
+            <svg class="icon icon-show" aria-hidden="true"><use href="#i-eye"/></svg>
+            <svg class="icon icon-hide" aria-hidden="true"><use href="#i-eye-off"/></svg>
+          </button>
+        </div>
+        <p class="field-hint" data-caps-hint hidden>Caps Lock is on.</p>
+      </div>
+      <button class="button primary wide" type="submit">Sign in</button>
     </form>
+
+    {{if .DevCredentials}}
+    <div class="banner banner-info dev-credentials">
+      <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+      <div>
+        <p><strong>Local development only.</strong> Sign in with:</p>
+        <ul>
+          {{range .DevCredentials}}<li><code>{{.Username}}</code> / <code>{{.Password}}</code> <span class="muted">({{.Role}})</span></li>{{end}}
+        </ul>
+      </div>
+    </div>
+    {{end}}
   </div>
+  <p class="signin-footer">Workshop lab · all documents are fake sample data</p>
 </section>
 {{end}}

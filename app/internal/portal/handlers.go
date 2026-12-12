@@ -2,14 +2,18 @@ package portal
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"app/internal/auth"
@@ -21,6 +25,16 @@ const (
 	maxUploadBytes = 10 << 20
 	maxBodyBytes   = maxUploadBytes + (1 << 20)
 	previewBytes   = 64 << 10
+	// maxImagePreview is the largest image shown inline on a detail page.
+	maxImagePreview = 1 << 20
+)
+
+// Upload error messages, shown under the file field.
+const (
+	msgTooLarge    = "The file is larger than 10 MiB."
+	msgNoFile      = "Choose a file to upload."
+	msgUnreadable  = "The upload could not be read. Try again."
+	msgInvalidName = `This file name can't be stored. Rename it without "..", a leading "/", a "\" or control characters.`
 )
 
 func currentUserName(r *http.Request) string {
@@ -50,11 +64,18 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		total += object.Size
 	}
 
+	entries := s.activity.Recent()
+	if len(entries) > 5 {
+		entries = entries[:5]
+	}
+
 	s.render(w, r, "dashboard", ViewData{
-		Title:  "Dashboard",
-		Count:  len(objects),
-		Total:  humanSize(total),
-		Recent: recent,
+		Title:   "Dashboard",
+		Count:   len(objects),
+		Total:   humanSize(total),
+		Recent:  recent,
+		Kinds:   kindShares(objects),
+		Entries: entries,
 	})
 }
 
@@ -92,7 +113,11 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		sortByName(objects)
 	}
 
-	s.activity.Add(currentUserName(r), "listed", fmt.Sprintf("%d files", len(objects)))
+	// Live search refreshes only #results while the user types. Those are
+	// not list actions a person took, so they stay out of the feed.
+	if r.Header.Get("HX-Target") != "results" {
+		s.activity.Add(currentUserName(r), "listed", fmt.Sprintf("%d files", len(objects)))
+	}
 	s.render(w, r, "files", ViewData{
 		Title: "Files",
 		Files: objects,
@@ -128,35 +153,95 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := ViewData{Title: object.Name, File: object}
-	if isTextObject(object) {
-		reader, _, err := s.store.Read(r.Context(), name)
-		if errors.Is(err, storage.ErrNotFound) {
-			http.NotFound(w, r)
+	data := ViewData{
+		Title:   object.Name,
+		File:    object,
+		IsCSV:   isCSVObject(object),
+		ViewRaw: r.URL.Query().Get("view") == "raw",
+	}
+	switch {
+	case looksLikeImage(object):
+		if err := s.previewImage(r, name, &data); err != nil {
+			s.previewFailed(w, r, err)
 			return
 		}
-		if err != nil {
-			s.fail(w, r, "read object", err)
+	case isTextObject(object):
+		if err := s.previewText(r, name, &data); err != nil {
+			s.previewFailed(w, r, err)
 			return
 		}
-		defer reader.Close()
-
-		preview, err := io.ReadAll(io.LimitReader(reader, previewBytes+1))
-		if err != nil {
-			s.fail(w, r, "read preview", err)
-			return
-		}
-		if len(preview) > previewBytes {
-			data.Preview = string(preview[:previewBytes]) + "\n\n… preview truncated …"
-		} else {
-			data.Preview = string(preview)
-		}
-	} else {
-		data.Binary = true
+	default:
+		data.PreviewKind = "binary"
 	}
 
 	s.activity.Add(currentUserName(r), "viewed", name)
 	s.render(w, r, "file", data)
+}
+
+func (s *Server) previewFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, storage.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	s.fail(w, r, "read preview", err)
+}
+
+// previewText reads the first 64 KiB. A CSV becomes a table unless the raw
+// view was asked for or it does not parse; everything else is numbered lines.
+func (s *Server) previewText(r *http.Request, name string, data *ViewData) error {
+	reader, _, err := s.store.Read(r.Context(), name)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+
+	preview, err := io.ReadAll(io.LimitReader(reader, previewBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(preview) > previewBytes {
+		preview = preview[:previewBytes]
+		data.Truncated = true
+	}
+	text := strings.ToValidUTF8(string(preview), "")
+	data.Preview = text
+	if data.IsCSV && !data.ViewRaw {
+		if table := parseCSV(text, data.Truncated); table != nil {
+			data.PreviewKind = "csv"
+			data.CSV = table
+			return nil
+		}
+	}
+	data.PreviewKind = "text"
+	data.Lines = previewLines(text)
+	return nil
+}
+
+// previewImage embeds a raster image of up to 1 MiB as a data: URI. The type
+// comes from the bytes, never from the stored content type, and
+// http.DetectContentType never reports SVG, so no markup is ever rendered.
+func (s *Server) previewImage(r *http.Request, name string, data *ViewData) error {
+	reader, _, err := s.store.Read(r.Context(), name)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(reader, maxImagePreview+1))
+	if err != nil {
+		return err
+	}
+	sniffed := http.DetectContentType(raw)
+	switch {
+	case !rasterTypes[sniffed]:
+		data.PreviewKind = "binary"
+	case len(raw) > maxImagePreview:
+		data.PreviewKind = "toolarge-image"
+	default:
+		data.PreviewKind = "image"
+		data.ImageURI = template.URL("data:" + sniffed + ";base64," + base64.StdEncoding.EncodeToString(raw))
+	}
+	return nil
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
@@ -192,15 +277,21 @@ func (s *Server) handleUploadForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "upload", ViewData{Title: "Upload"})
 }
 
+// renderUploadError shows message under the upload form's file field and
+// keeps status, so 413 and 400 mean what they always did.
+func (s *Server) renderUploadError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	s.renderStatus(w, r, "upload", ViewData{Title: "Upload", UploadError: message}, status)
+}
+
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := r.ParseMultipartForm(maxBodyBytes); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			http.Error(w, "upload is larger than 10 MiB", http.StatusRequestEntityTooLarge)
+			s.renderUploadError(w, r, http.StatusRequestEntityTooLarge, msgTooLarge)
 			return
 		}
-		http.Error(w, "invalid upload form", http.StatusBadRequest)
+		s.renderUploadError(w, r, http.StatusBadRequest, msgUnreadable)
 		return
 	}
 	if r.MultipartForm != nil {
@@ -209,23 +300,24 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		http.Error(w, "choose a file to upload", http.StatusBadRequest)
+		s.renderUploadError(w, r, http.StatusBadRequest, msgNoFile)
 		return
 	}
 	defer file.Close()
 
 	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
 	if err != nil {
-		http.Error(w, "could not read upload", http.StatusBadRequest)
+		s.renderUploadError(w, r, http.StatusBadRequest, msgUnreadable)
 		return
 	}
 	if len(data) > maxUploadBytes {
-		http.Error(w, "upload is larger than 10 MiB", http.StatusRequestEntityTooLarge)
+		s.renderUploadError(w, r, http.StatusRequestEntityTooLarge, msgTooLarge)
 		return
 	}
 
-	name, ok := objectName(w, strings.TrimSpace(header.Filename))
-	if !ok {
+	name, err := objectname.Validate(strings.TrimSpace(header.Filename))
+	if err != nil {
+		s.renderUploadError(w, r, http.StatusBadRequest, msgInvalidName)
 		return
 	}
 
@@ -240,10 +332,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	s.activity.Add(currentUserName(r), "uploaded", name)
 
 	if r.Header.Get("HX-Request") == "true" {
-		s.render(w, r, "upload", ViewData{
-			Title: "Upload",
-			Flash: fmt.Sprintf("Uploaded %s.", name),
-		})
+		s.render(w, r, "upload", ViewData{Title: "Upload", Uploaded: name})
 		return
 	}
 	http.Redirect(w, r, "/files?flash=uploaded", http.StatusSeeOther)
@@ -303,19 +392,95 @@ func (s *Server) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin?flash=deleted", http.StatusSeeOther)
 }
 
+// Sign-in messages. One message covers an unknown username and a wrong
+// password, so the page never reveals which accounts exist.
+const (
+	msgLoginEmpty = "Enter your username and password."
+	msgLoginWrong = "Wrong username or password."
+	maxLoginBody  = 4 << 10
+)
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "login", ViewData{Title: "Sign in", DemoUsers: auth.DemoUsers})
+	if _, ok := auth.UserFrom(r.Context()); ok {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.renderLogin(w, r, http.StatusOK, "", r.URL.Query().Get("next"), "")
+}
+
+func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, status int, username, next, message string) {
+	data := ViewData{
+		Title:         "Sign in",
+		LoginError:    message,
+		LoginUsername: username,
+		Next:          auth.SafeNext(next),
+	}
+	if s.opts.DevAccounts {
+		data.DevCredentials = auth.DevCredentials
+	}
+	s.renderStatus(w, r, "login", data, status)
 }
 
 func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.LookupDemoUser(r.FormValue("user"))
-	if !ok {
-		http.Error(w, "choose one of the listed demo users", http.StatusBadRequest)
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
+	if err := r.ParseForm(); err != nil {
+		s.renderLogin(w, r, http.StatusBadRequest, "", "", msgLoginEmpty)
 		return
 	}
+	username := strings.TrimSpace(r.PostFormValue("username"))
+	password := r.PostFormValue("password")
+	next := r.PostFormValue("next")
+	if username == "" || password == "" {
+		s.renderLogin(w, r, http.StatusBadRequest, username, next, msgLoginEmpty)
+		return
+	}
+
+	key := strings.ToLower(username) + "|" + s.sessions.ClientKey(r)
+	if wait, blocked := s.throttle.Blocked(key); blocked {
+		minutes := int(math.Ceil(wait.Minutes()))
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		s.logSignInFailed(r, username, "throttled")
+		message := fmt.Sprintf("Too many attempts. Try again in %d minutes.", minutes)
+		if minutes == 1 {
+			message = "Too many attempts. Try again in 1 minute."
+		}
+		s.renderLogin(w, r, http.StatusTooManyRequests, username, next, message)
+		return
+	}
+
+	user, ok := s.opts.Accounts.Authenticate(username, password)
+	if !ok {
+		s.throttle.Fail(key)
+		reason := "wrong"
+		if _, known := s.opts.Accounts.Lookup(username); !known {
+			reason = "unknown"
+		}
+		s.logSignInFailed(r, username, reason)
+		s.renderLogin(w, r, http.StatusUnauthorized, username, next, msgLoginWrong)
+		return
+	}
+
+	s.throttle.Clear(key)
 	s.sessions.SetCookie(w, r, user)
+	s.sessions.SetDeviceCookie(w, r)
 	s.activity.Add(user.Name, "signed in", string(user.Role))
-	http.Redirect(w, r, "/?flash=signed-in", http.StatusSeeOther)
+
+	target := auth.SafeNext(next)
+	separator := "?"
+	if strings.Contains(target, "?") {
+		separator = "&"
+	}
+	http.Redirect(w, r, target+separator+"flash=signed-in", http.StatusSeeOther)
+}
+
+// logSignInFailed records a failed sign-in for Cloud Logging. It never logs
+// the password.
+func (s *Server) logSignInFailed(r *http.Request, username, reason string) {
+	name := strings.ToLower(username)
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	s.logger.WarnContext(r.Context(), "sign-in failed", "username", name, "reason", reason)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

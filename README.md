@@ -10,7 +10,7 @@ New to the cloud? Every cloud word on this page (project, bucket, IAM, robot, Te
 
 1. **See the app.** HimaDocs runs on a laptop first, so you know what it does: a student organization shares proposals, budgets, and a member list (all fake).
 2. **Meet the cloud stack.** The same app on Google Cloud uses five services. [docs/architecture.md](docs/architecture.md) explains why the app needs each one.
-3. **Create your lab.** `make lab:apply` builds everything in your project, including the six mistakes.
+3. **Create your lab.** `make lab:apply` builds everything in your project, including the six mistakes. `make lab:passwords` then shows the portal sign-in passwords for `ayu` and `bima`.
 4. **Inspect and fix, together.** For each service, ask agy something like `/cloud-inspector please find is there any missconfig in service GCS`. agy checks your cloud with `gcloud`, explains what it found, fixes it with your OK, and shows how to make Terraform agree.
 5. **Score and clean up.** `make lab:score` shows your progress; `make lab:destroy` removes everything.
 
@@ -43,7 +43,7 @@ The session has no time for installs or billing problems. Finish these steps at 
    - **agy**, the Antigravity CLI ([Antigravity](https://antigravity.google/))
    - Optional: [Docker](https://docs.docker.com/get-docker/), only to run the portal on your laptop
 
-   **Windows:** use WSL (Ubuntu) for everything. Install gcloud, Terraform, and make **inside WSL**, not the Windows versions (the Windows gcloud is very slow when called from WSL), and clone the repository inside your WSL home folder, not under `/mnt/c`.
+   **Windows:** use WSL (Ubuntu) for everything if you can. Install gcloud, Terraform, and make **inside WSL**, not the Windows versions (the Windows gcloud is very slow when called from WSL), and clone the repository inside your WSL home folder, not under `/mnt/c`. No WSL? Use the [PowerShell path](#windows-without-wsl-powershell) below instead.
 4. **Sign in.**
 
    ```sh
@@ -62,6 +62,32 @@ The session has no time for installs or billing problems. Finish these steps at 
    ```
 
 6. **Check.** Run `make check:doctor` and fix every `FAIL` it reports. `WARN` lines are fine.
+
+### Windows without WSL (PowerShell)
+
+WSL is still the recommended path. If you cannot use it, `lab.ps1` runs the same commands in PowerShell. It works with the built-in Windows PowerShell 5.1 and with PowerShell 7.
+
+1. **Install the Windows versions** of [gcloud CLI](https://cloud.google.com/sdk/docs/install), [Terraform](https://developer.hashicorp.com/terraform/install) 1.11 or newer, [Git for Windows](https://git-scm.com/download/win), and **agy**. Optional: [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), only to run the portal on your laptop. You don't need `make`.
+2. **Allow local scripts** once, in PowerShell:
+
+   ```powershell
+   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+   ```
+
+   If you'd rather not change that setting, run each command as `powershell -ExecutionPolicy Bypass -File .\lab.ps1 <command>` instead. If you downloaded the repository as a ZIP instead of `git clone`, also run `Unblock-File .\lab.ps1` once.
+3. **Sign in** with the same three `gcloud` commands as in step 4 above.
+4. **Get the lab and set your project:**
+
+   ```powershell
+   git clone <repository-url> gcp-misconfiguration-workshop
+   cd gcp-misconfiguration-workshop
+   Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
+   notepad terraform\terraform.tfvars   # project_id = "YOUR_PROJECT_ID"
+   ```
+
+5. **Check:** run `.\lab.ps1 check:doctor` and fix every `FAIL`.
+
+On this path, read every `make <command>` in this guide as `.\lab.ps1 <command>`, and `ID=<ID>` as `-Id <ID>`. For example, `make lab:score ID=GCS-1` becomes `.\lab.ps1 lab:score -Id GCS-1`.
 
 ## During the session
 
@@ -87,13 +113,14 @@ If agy is not available to you, follow along with your facilitator: the same che
 
 ## Commands
 
-Every command is a `make` target, run from the repository root. Run `make` on its own to see this list. On Windows, use WSL (Git Bash has no `make`).
+Every command is a `make` target, run from the repository root. Run `make` on its own to see this list. On Windows, use WSL (Git Bash has no `make`). Windows without WSL: each command below is also `.\lab.ps1 <command>` (for example `.\lab.ps1 lab:score`, and `-Id <ID>` for `ID=<ID>`, `-Yes` for `ARGS=--yes`); run `.\lab.ps1` on its own to see the list. See [Windows without WSL](#windows-without-wsl-powershell).
 
 | Command | What it does | Changes Google Cloud? |
 |---|---|---|
 | `make check:doctor` | Checks tools, sign-in, project, and billing | No |
 | `make lab:apply` | Creates your lab and deploys the portal (one prompt) | Yes |
 | `make lab:info` | Shows your lab's names and portal URL | No |
+| `make lab:passwords` | Shows the portal sign-in passwords for `ayu` and `bima` (don't show it on a projector) | No |
 | `make lab:score` | Scoreboard: which misconfigurations are fixed | No |
 | `make lab:score ID=<ID>` | Re-checks one finding, by the ID agy reports | No |
 | `make attack:bucket` | What can a stranger download from the bucket? | No |
@@ -109,7 +136,7 @@ Commands that change Google Cloud first check that gcloud points at your lab pro
 Want to see the app before the cloud? With Docker and `make` (no Google Cloud, no Go):
 
 ```sh
-make dev:up     # http://localhost:8080; sign in as ayu (editor) or bima (viewer); Ctrl-C to stop
+make dev:up     # http://localhost:8080; sign in as ayu (editor) or bima (viewer), passwords on the page; Ctrl-C to stop
 make dev:down   # stop and forget local uploads
 ```
 
@@ -122,7 +149,7 @@ Details (emulator, other ports, Windows notes) are in [app/README.md](app/README
 | [`app/`](app/README.md) | The HimaDocs portal (Go + HTMX) and how to run it locally |
 | [`terraform/`](terraform/README.md) | The lab's cloud setup, with the six intentional misconfigurations |
 | [`.agents/skills/cloud-inspector/`](.agents/skills/cloud-inspector/README.md) | The agy skill and the misconfiguration catalog |
-| [`docs/`](docs/) | [Architecture tour](docs/architecture.md) and [facilitator runbook](docs/facilitator.md) |
+| [`docs/`](docs/) | [Architecture tour](docs/architecture.md), [the portal's own security](docs/app-security.md) and [facilitator runbook](docs/facilitator.md) |
 | `seed/` | Fake documents loaded into the portal, locally and in the cloud |
 | `docker-compose.dev.yaml` | Local development: portal plus Cloud Storage emulator |
 | `Makefile` | Every command |

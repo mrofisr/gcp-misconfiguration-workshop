@@ -1,0 +1,10 @@
+# Cloud Build recipe for `make lab:apply` and `make app:deploy`. The logging
+# option lives here because `gcloud builds submit` has no flag for it: a
+# user-specified build service account needs CLOUD_LOGGING_ONLY.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args: ["build", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+options:
+  logging: CLOUD_LOGGING_ONLY

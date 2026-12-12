@@ -31,8 +31,8 @@ resource "google_secret_manager_secret_iam_member" "app_accessor" {
 }
 
 # lab-misconfig: SM-1
-resource "google_secret_manager_secret_iam_member" "any_google_account" {
-  secret_id = google_secret_manager_secret.session_key.id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "allAuthenticatedUsers"
+resource "google_project_iam_member" "app_all_secrets" {
+  project = var.project_id
+  role    = "roles/secretmanager.secretAccessor"
+  member  = google_service_account.app.member
 }

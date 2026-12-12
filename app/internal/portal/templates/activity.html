@@ -1,34 +1,17 @@
 {{define "content"}}
 {{template "flash" .}}
-<section class="page-head">
+<header class="page-head">
   <div>
-    <p class="eyebrow">Recent actions</p>
-    <h1>Activity</h1>
-    <p class="lede">The last 20 sign-in, list, view, download, upload, and delete actions. The feed starts empty whenever the portal restarts.</p>
+    <p class="crumb">Recent actions</p>
+    <h1 tabindex="-1">Activity</h1>
+    <p class="lede">The last 20 sign-ins, lists, views, downloads, uploads and deletes. The feed starts empty whenever the portal restarts.</p>
   </div>
-</section>
+  <p class="live"><span class="live-dot" aria-hidden="true"></span>Live · refreshes every 15 s</p>
+</header>
 
-<section class="panel" hx-get="/activity" hx-trigger="every 15s" hx-target="#main">
-  {{if .Entries}}
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr><th>Time</th><th>User</th><th>Action</th><th>Target</th></tr>
-      </thead>
-      <tbody>
-        {{range .Entries}}
-        <tr>
-          <td class="muted">{{formatTime .At}}</td>
-          <td>{{if .User}}{{.User}}{{else}}anonymous{{end}}</td>
-          <td><span class="action">{{.Action}}</span></td>
-          <td class="break">{{.Target}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
+<section class="panel" aria-label="Activity feed">
+  <div id="feed" hx-get="/activity" hx-trigger="every 15s" hx-select="#feed" hx-target="#feed" hx-swap="outerHTML">
+    {{template "activityList" .}}
   </div>
-  {{else}}
-    <p class="empty">No activity yet. Open the file list to record the first action.</p>
-  {{end}}
 </section>
 {{end}}

@@ -1,34 +1,45 @@
 {{define "content"}}
 {{template "flash" .}}
-<section class="page-head">
+<header class="page-head">
   <div>
-    <p class="eyebrow">Himpunan Mahasiswa</p>
-    <h1>Shared documents</h1>
-    <p class="lede">Proposals, budgets, meeting notes, and the member list for the student organization. Every document here is fake sample data.</p>
+    <p class="crumb">Himpunan Mahasiswa</p>
+    <h1 tabindex="-1">Shared documents</h1>
+    <p class="lede">Proposals, budgets, meeting notes and the member list for the student organisation. Every document here is fake sample data.</p>
   </div>
-  {{if .CanEdit}}<a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>{{end}}
+  {{if .CanEdit}}<a class="button phone-only" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Upload a file</a>{{end}}
+</header>
+
+<section class="panel overview" aria-labelledby="storage-title">
+  <h2 id="storage-title" class="visually-hidden">Storage</h2>
+  <div class="figures">
+    <p class="figure"><span class="figure-value">{{.Count}}</span><span class="figure-label">{{if eq .Count 1}}document{{else}}documents{{end}}</span></p>
+    <p class="figure"><span class="figure-value">{{.Total}}</span><span class="figure-label">stored</span></p>
+    <p class="figure figure-bucket"><span class="figure-label">Bucket</span><code class="mono">{{.Bucket}}</code></p>
+  </div>
+  {{if .Kinds}}
+  <svg class="typebar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="Storage by file type">
+    {{range .Kinds}}<rect class="k-{{.Class}}" x="{{pct .X}}" y="0" width="{{pct .Width}}" height="4"/>{{end}}
+  </svg>
+  <ul class="legend">
+    {{range .Kinds}}<li><span class="swatch k-{{.Class}}" aria-hidden="true"></span>{{.Label}} · {{.Count}} {{if eq .Count 1}}file{{else}}files{{end}} <span class="muted">{{humanSize .Size}}</span></li>{{end}}
+  </ul>
+  {{end}}
 </section>
 
-<section class="stats">
-  <article class="stat">
-    <span class="stat-value">{{.Count}}</span>
-    <span class="stat-label">documents</span>
-  </article>
-  <article class="stat">
-    <span class="stat-value">{{.Total}}</span>
-    <span class="stat-label">stored</span>
-  </article>
-  <article class="stat stat-wide">
-    <span class="stat-value">{{.Bucket}}</span>
-    <span class="stat-label">bucket</span>
-  </article>
-</section>
-
-<section class="panel">
-  <div class="panel-head">
-    <h2>Recent files</h2>
-    <a href="/files" hx-get="/files" hx-target="#main" hx-push-url="true">View all</a>
-  </div>
-  {{template "recentTable" .}}
-</section>
+<div class="columns">
+  <section class="panel" aria-labelledby="recent-title">
+    <div class="panel-head">
+      <h2 id="recent-title">Recently updated</h2>
+      <a class="text-link" href="/files" hx-get="/files" hx-target="#main" hx-push-url="true">View all files</a>
+    </div>
+    {{template "recentList" .}}
+  </section>
+  <section class="panel" aria-labelledby="activity-title">
+    <div class="panel-head">
+      <h2 id="activity-title">Latest activity</h2>
+      <a class="text-link" href="/activity" hx-get="/activity" hx-target="#main" hx-push-url="true">View all activity</a>
+    </div>
+    {{template "activityList" .}}
+  </section>
+</div>
 {{end}}

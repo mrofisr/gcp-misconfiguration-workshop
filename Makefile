@@ -1,5 +1,8 @@
-# Single entry point for the workshop. All workflow logic lives here; there are
-# no helper scripts. Run every target from the repository root.
+# Single entry point for the workshop. All workflow logic lives here. Run every
+# target from the repository root. Every participant target also has a
+# PowerShell twin in lab.ps1 (Windows without WSL): when you change a
+# participant target here, change it there too. make check:local guards the
+# target names and catalog IDs.
 #
 #   make                     list the commands
 #   make check:doctor        am I ready?
@@ -121,10 +124,9 @@ endef
 define build_and_deploy
   log_info "building the portal image in Cloud Build (2-3 minutes)"
   gcloud builds submit '$(APP_DIR)' --project='$(PROJECT_ID)' --region='$(REGION)' \
-    --tag="$$image" \
+    --config='$(APP_DIR)/cloudbuild.yaml' --substitutions="_IMAGE=$$image" \
     --service-account="projects/$(PROJECT_ID)/serviceAccounts/$$build_sa" \
-    --gcs-source-staging-dir="gs://$$build_bucket/source" \
-    --logging=CLOUD_LOGGING_ONLY --quiet
+    --gcs-source-staging-dir="gs://$$build_bucket/source" --quiet
   log_info "rolling out the new image to Cloud Run"
   gcloud run services update "$$service_name" --project='$(PROJECT_ID)' --region='$(REGION)' --image="$$image" --quiet
 endef
@@ -132,7 +134,7 @@ endef
 .PHONY: help check\:doctor check\:local check\:solution \
 	terraform\:init terraform\:fmt terraform\:validate terraform\:plan terraform\:apply terraform\:destroy terraform\:outputs \
 	dev\:up dev\:down dev\:logs app\:fmt app\:test app\:build app\:deploy \
-	lab\:apply lab\:info lab\:score lab\:reset lab\:destroy attack\:bucket attack\:registry
+	lab\:apply lab\:info lab\:passwords lab\:score lab\:reset lab\:destroy attack\:bucket attack\:registry
 
 help:
 	@cat <<'EOF'
@@ -142,6 +144,7 @@ help:
 	  make check:doctor        Check tools, sign-in, project, and billing (read-only)
 	  make lab:apply           [cloud] Create your lab and deploy the portal (one prompt)
 	  make lab:info            Show your lab's names and portal URL (read-only)
+	  make lab:passwords       Show the portal sign-in passwords (don't project it)
 	  make lab:score           Scoreboard: which misconfigurations are fixed (read-only)
 	  make lab:score ID=GCS-1  Check a single finding (read-only)
 	  make attack:bucket       What can a stranger download from the bucket? (read-only)
@@ -208,6 +211,16 @@ check\:doctor:
 
 check\:local:
 	@$(common_helpers)
+	log_info "check:local: lab.ps1 matches the Makefile (participant targets, catalog IDs, ASCII)"
+	make_targets="$$(sed -n '/Before and during the session/,/Maintainers/p' Makefile | grep -oE 'make [a-z]+:[a-z]+' | awk '{print $$2}' | sort -u)"
+	ps_targets="$$(grep -oE "^[[:space:]]*'[a-z]+:[a-z]+'[[:space:]]*=" lab.ps1 | grep -oE '[a-z]+:[a-z]+' | sort -u)"
+	for t in $$(comm -23 <(printf '%s\n' $$make_targets) <(printf '%s\n' $$ps_targets)); do log_fail "lab.ps1 has no target $$t (make help lists it)"; done
+	for t in $$(comm -13 <(printf '%s\n' $$make_targets) <(printf '%s\n' $$ps_targets)); do log_fail "lab.ps1 has target $$t that make help does not list"; done
+	ps_ids="$$(grep -m1 '^\$$CatalogIds' lab.ps1 | grep -oE '[A-Z]+-[0-9]+' | tr '\n' ' ')"
+	if [ "$$ps_ids" != '$(CATALOG_IDS) ' ]; then log_fail "lab.ps1 catalog IDs [$$ps_ids] differ from CATALOG_IDS [$(CATALOG_IDS)]"; fi
+	if non_ascii="$$(LC_ALL=C grep -nP '[^\x00-\x7F]' lab.ps1)"; then log_fail "lab.ps1 must be ASCII only (Windows PowerShell 5.1 misreads UTF-8): line $$(printf '%s' "$$non_ascii" | cut -d: -f1 | paste -sd ',' -)"; fi
+	if [ "$$FAILURES" -ne 0 ]; then exit 1; fi
+	log_ok "lab.ps1 matches the Makefile"
 	log_info "check:local: Terraform formatting and validation"
 	$(TF) fmt -check -recursive
 	$(TF) init -backend=false -input=false >/dev/null
@@ -284,7 +297,7 @@ terraform\:destroy:
 dev\:up:
 	@$(common_helpers)
 	if ! have_cmd docker; then log_fail "Docker is not installed; install Docker Desktop or Docker Engine with Compose v2"; exit 1; fi
-	log_info "dev:up: starting HimaDocs on http://localhost:$(PORTAL_PORT) (sign in as ayu or bima); stop with Ctrl-C"
+	log_info "dev:up: starting HimaDocs on http://localhost:$(PORTAL_PORT) (sign in as ayu or bima; the passwords are on the sign-in page); stop with Ctrl-C"
 	log_info "dev:up: saving a file under app/ rebuilds the portal automatically"
 	$(COMPOSE) up --build --watch
 
@@ -325,7 +338,7 @@ lab\:apply:
 	gcloud storage cp seed/* "gs://$$docs_bucket/" --project='$(PROJECT_ID)' --quiet
 	$(build_and_deploy)
 	log_ok "lab:apply complete"
-	log_ok "portal: $$service_url  (sign in as ayu or bima)"
+	log_ok "portal: $$service_url  (sign in as ayu or bima; passwords: make lab:passwords)"
 	log_info "next: make lab:score"
 
 lab\:info:
@@ -342,6 +355,19 @@ lab\:info:
 	printf 'secret_name: %s\n' "$$secret_name"
 	printf 'repository: %s\n' "$$repository"
 	printf 'image: %s\n' "$$image"
+
+# Prints secrets. Kept out of lab:info on purpose: the agent reads lab:info.
+lab\:passwords:
+	@$(common_helpers)
+	$(load_lab)
+	sign_in="$$($(TF) output -raw portal_sign_in 2>/dev/null || true)"
+	if [ -z "$$sign_in" ]; then
+	  log_fail "Your lab was created before the portal had passwords. Run: make lab:apply"
+	  exit 1
+	fi
+	log_warn "lab:passwords: these are your lab's sign-in passwords; do not show this on a projector or paste it into a chat"
+	printf 'portal_url: %s\n' "$$service_url"
+	printf '%s\n' "$$sign_in"
 
 lab\:score:
 	@$(common_helpers)
@@ -377,9 +403,9 @@ lab\:score:
 	        if [ -z "$$out" ]; then verdict IAM-2 "Portal robot has no keys" yes; else verdict IAM-2 "Long-lived robot key" no "$$out"; fi
 	      else verdict IAM-2 "Robot keys" error; fi ;;
 	    SM-1)
-	      if out="$$(public_members gcloud secrets get-iam-policy "$$secret_name")"; then
-	        if [ -z "$$out" ]; then verdict SM-1 "Session secret is private" yes; else verdict SM-1 "Secret readable by any Google account" no "$$out"; fi
-	      else verdict SM-1 "Session secret access" error; fi ;;
+	      if out="$$(gcloud projects get-iam-policy "$$P" --flatten='bindings[].members' --filter="bindings.members=serviceAccount:$$runtime_sa AND bindings.role=roles/secretmanager.secretAccessor" --format='value(bindings.role)' --quiet </dev/null 2>/dev/null | paste -sd ',' -)"; then
+	        if [ -z "$$out" ]; then verdict SM-1 "Portal robot reads only its own secrets" yes; else verdict SM-1 "Portal robot can read every secret" no "$$out"; fi
+	      else verdict SM-1 "Secret access" error; fi ;;
 	    AR-1)
 	      if out="$$(public_members gcloud artifacts repositories get-iam-policy "$$repository" --location="$$R")"; then
 	        if [ -z "$$out" ]; then verdict AR-1 "Image repository is private" yes; else verdict AR-1 "Public image repository" no "$$out"; fi
@@ -460,6 +486,7 @@ lab\:destroy:
 	report "Cloud Run service $$N" gcloud run services describe "$$N" --region="$$R"
 	report "repository $$N" gcloud artifacts repositories describe "$$N" --location="$$R"
 	report "secret $$N-session-key" gcloud secrets describe "$$N-session-key"
+	report "secret $$N-accounts" gcloud secrets describe "$$N-accounts"
 	report "robot $$N-app" gcloud iam service-accounts describe "$$N-app@$$P.iam.gserviceaccount.com"
 	report "robot $$N-build" gcloud iam service-accounts describe "$$N-build@$$P.iam.gserviceaccount.com"
 	if [ "$$leftovers" -eq 0 ]; then

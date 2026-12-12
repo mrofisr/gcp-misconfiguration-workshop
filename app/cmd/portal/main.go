@@ -27,6 +27,9 @@ func main() {
 	if cfg.Dev {
 		logger.Warn("development mode: using the public dev-only session key")
 	}
+	if cfg.DevAccounts {
+		logger.Warn("development mode: using the public dev-only accounts ayu and bima; their passwords are on the sign-in page")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -42,9 +45,11 @@ func main() {
 		}
 	}()
 
-	app, err := portal.New(store, auth.NewSessions(cfg.SessionKey), portal.Options{
-		BucketName: cfg.BucketName,
-		Dev:        cfg.Dev,
+	app, err := portal.New(store, auth.NewSessions(cfg.SessionKey, cfg.Accounts), portal.Options{
+		BucketName:  cfg.BucketName,
+		Dev:         cfg.Dev,
+		Accounts:    cfg.Accounts,
+		DevAccounts: cfg.DevAccounts,
 	}, logger)
 	if err != nil {
 		logger.Error("portal setup", "error", err.Error())

@@ -30,11 +30,13 @@ Cloud words are explained in the [README glossary](../README.md#glossary).
  | Cloud Run: service "doc-portal"  |   runs as the robot
  |   container from the image ------+-----------------------------+
  +----------------------------------+                             |
-     |  pulls image        | reads SESSION_KEY at start           |
+     |  pulls image        | reads SESSION_KEY and            |
+     |                     | PORTAL_ACCOUNTS at start             |
      v                     v                                      v
  +------------------+  +-----------------------------+  +---------------------------+
  | Artifact Registry|  | Secret Manager              |  | Service account (robot)   |
  | repo "doc-portal"|  | "doc-portal-session-key"    |  | "doc-portal-app"          |
+ |                  |  | "doc-portal-accounts"       |  |                           |
  +------------------+  +-----------------------------+  +---------------------------+
      ^                                                            |
      | pushes image                                               | reads/writes documents
@@ -51,9 +53,9 @@ Cloud words are explained in the [README glossary](../README.md#glossary).
 |---|---|---|
 | `portal` container | **Cloud Run** | ...run: Cloud Run starts the container when someone visits, gives it a web address, and scales to zero when nobody does. |
 | `storage` emulator | **Cloud Storage** | ...keep every document: each uploaded file becomes an object in the documents bucket. |
-| fixed dev-only key | **Secret Manager** | ...sign login cookies so nobody can fake being `ayu`: the key is kept in a vault, and Cloud Run hands it to the portal at start. |
+| fixed dev-only key and dev passwords | **Secret Manager** | ...keep two secrets in a vault, which Cloud Run hands to the portal at start: the key that signs login cookies, so nobody can fake being `ayu`, and the accounts (bcrypt password hashes, never the passwords). Terraform generates a password per lab; `make lab:passwords` shows it. |
 | image built by Docker | **Artifact Registry** | ...store the packed app (container image) that Cloud Run pulls and runs. Cloud Build builds and pushes it. |
-| nothing (the emulator needs no sign-in) | **Service account (robot)** | ...prove who it is to Google Cloud. The robot's roles decide what the portal can touch: here, one bucket and one secret. |
+| nothing (the emulator needs no sign-in) | **Service account (robot)** | ...prove who it is to Google Cloud. The robot's roles decide what the portal can touch: here, one bucket and two secrets. |
 
 ## Find the problems
 

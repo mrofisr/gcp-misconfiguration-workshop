@@ -1,43 +1,99 @@
-{{define "flash"}}{{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}{{end}}
+{{define "flash"}}{{if .Flash}}<div class="toast" role="status" data-toast>{{.Flash}}</div>{{end}}{{end}}
+
+{{define "badge"}}<span class="badge k-{{.Class}}">{{.Label}}</span>{{end}}
+
+{{define "results"}}
+<section id="results" class="results" aria-label="File list">
+  <p class="count">{{len .Files}} {{if eq (len .Files) 1}}file{{else}}files{{end}}{{if .Query}} matching “{{.Query}}”{{end}}</p>
+  {{if .Files}}
+    {{template "fileTable" .}}
+  {{else if .Query}}
+    <div class="empty">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="#i-search"/></svg>
+      <p>No file names contain “{{.Query}}”.</p>
+      <a class="button secondary" href="/files" hx-get="/files" hx-target="#main" hx-push-url="true">Clear search</a>
+    </div>
+  {{else}}
+    <div class="empty">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="#i-files"/></svg>
+      {{if .CanEdit}}
+        <p>No files yet. The first upload shows up here.</p>
+        <a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>
+      {{else}}
+        <p>No files yet. Editors can add documents; you can browse and download them once they do.</p>
+      {{end}}
+    </div>
+  {{end}}
+</section>
+{{end}}
 
 {{define "fileTable"}}
-{{if .Files}}
 <div class="table-wrap">
-  <table>
+  <table class="files">
     <thead>
-      <tr><th>Name</th><th>Size</th><th>Content type</th><th>Updated</th><th></th></tr>
+      <tr>
+        <th scope="col"{{if eq .Sort "name"}} aria-sort="ascending"{{end}}>Name</th>
+        <th scope="col" class="num"{{if eq .Sort "size"}} aria-sort="descending"{{end}}>Size</th>
+        <th scope="col" class="hide-md">Content type</th>
+        <th scope="col"{{if eq .Sort "updated"}} aria-sort="descending"{{end}}>Updated</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
     </thead>
     <tbody>
       {{range .Files}}
       <tr>
-        <td>
-          <a href="/file?name={{.Name}}" hx-get="/file?name={{.Name}}" hx-target="#main" hx-push-url="true">{{.Name}}</a>
+        <td class="name-td"><div class="name-cell">
+          {{template "badge" (kind .Name .ContentType)}}
+          <a class="row-link mono" href="/file?name={{.Name}}" hx-get="/file?name={{.Name}}" hx-target="#main" hx-push-url="true">{{range highlight .Name $.Query}}{{if .Match}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</a>
+        </div></td>
+        <td class="num" data-label="Size">{{humanSize .Size}}</td>
+        <td class="muted hide-md" data-label="Type">{{if .ContentType}}{{.ContentType}}{{else}}unknown{{end}}</td>
+        <td data-label="Updated"><time datetime="{{iso .Updated}}" title="{{formatTime .Updated}}">{{ago .Updated $.Now}}</time></td>
+        <td class="actions">
+          <a class="button secondary small" href="/download?name={{.Name}}" aria-label="Download {{.Name}}"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download</span></a>
         </td>
-        <td class="numeric">{{humanSize .Size}}</td>
-        <td class="muted">{{if .ContentType}}{{.ContentType}}{{else}}unknown{{end}}</td>
-        <td class="muted">{{formatTime .Updated}}</td>
-        <td class="actions"><a class="small-button" href="/download?name={{.Name}}">Download</a></td>
       </tr>
       {{end}}
     </tbody>
   </table>
 </div>
-{{else}}
-<p class="empty">No files yet. Upload one to get started.</p>
-{{end}}
 {{end}}
 
-{{define "recentTable"}}
+{{define "recentList"}}
 {{if .Recent}}
-<ul class="recent">
+<ul class="filelist">
   {{range .Recent}}
-  <li>
-    <a href="/file?name={{.Name}}" hx-get="/file?name={{.Name}}" hx-target="#main" hx-push-url="true">{{.Name}}</a>
-    <span class="muted">{{humanSize .Size}} · {{formatTime .Updated}}</span>
+  <li class="filerow">
+    {{template "badge" (kind .Name .ContentType)}}
+    <a class="row-link mono" href="/file?name={{.Name}}" hx-get="/file?name={{.Name}}" hx-target="#main" hx-push-url="true">{{.Name}}</a>
+    <span class="row-meta"><span class="num">{{humanSize .Size}}</span><time datetime="{{iso .Updated}}" title="{{formatTime .Updated}}">{{ago .Updated $.Now}}</time></span>
   </li>
   {{end}}
 </ul>
 {{else}}
-<p class="empty">The bucket is empty.</p>
+<div class="empty">
+  <p>The bucket is empty.</p>
+  {{if .CanEdit}}<a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "activityList"}}
+{{if .Entries}}
+<ol class="feed">
+  {{range .Entries}}
+  <li class="entry">
+    <span class="avatar avatar-sm" aria-hidden="true">{{if .User}}{{initials .User}}{{else}}?{{end}}</span>
+    <p class="entry-text">
+      <strong>{{if .User}}{{.User}}{{else}}anonymous{{end}}</strong>
+      <span class="verb v-{{slug .Action}}">{{.Action}}</span>
+      {{if eq .Action "signed in"}}<span class="muted">as {{.Target}}</span>{{else}}<span class="mono target">{{.Target}}</span>{{end}}
+    </p>
+    <time datetime="{{iso .At}}" title="{{formatTime .At}}">{{ago .At $.Now}}</time>
+  </li>
+  {{end}}
+</ol>
+{{else}}
+<p class="empty">No activity yet. Open the file list to record the first action.</p>
 {{end}}
 {{end}}

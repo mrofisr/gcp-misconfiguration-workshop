@@ -1,31 +1,31 @@
 {{define "content"}}
 {{template "flash" .}}
-<section class="page-head">
+<header class="page-head">
   <div>
-    <p class="eyebrow">All documents</p>
-    <h1>Files</h1>
+    <p class="crumb">All documents</p>
+    <h1 tabindex="-1">Files</h1>
     <p class="lede">Search by name and sort the list. Downloads always save the file instead of opening it in the browser.</p>
   </div>
-  {{if .CanEdit}}<a class="button" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload a file</a>{{end}}
-</section>
+  {{if .CanEdit}}<a class="button phone-only" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Upload a file</a>{{end}}
+</header>
 
-<form class="toolbar" method="get" action="/files" hx-get="/files" hx-target="#main" hx-push-url="true">
-  <label class="field grow">
-    <span>Search</span>
-    <input type="search" name="q" value="{{.Query}}" placeholder="Name contains…">
+<form id="toolbar" class="toolbar" method="get" action="/files" role="search"
+      hx-get="/files" hx-trigger="input changed delay:250ms from:#q, change from:.sort-input, submit"
+      hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-replace-url="true">
+  <label class="search">
+    <span class="visually-hidden">Search file names</span>
+    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+    <input id="q" type="search" name="q" value="{{.Query}}" placeholder="Search file names" autocomplete="off" spellcheck="false">
+    <kbd aria-hidden="true">/</kbd>
   </label>
-  <label class="field">
-    <span>Sort</span>
-    <select name="sort">
-      <option value="name" {{if eq .Sort "name"}}selected{{end}}>Name</option>
-      <option value="size" {{if eq .Sort "size"}}selected{{end}}>Size</option>
-      <option value="updated" {{if eq .Sort "updated"}}selected{{end}}>Updated</option>
-    </select>
-  </label>
-  <button class="button" type="submit">Search</button>
+  <fieldset class="segmented">
+    <legend class="visually-hidden">Sort by</legend>
+    <label><input class="sort-input" type="radio" name="sort" value="name"{{if eq .Sort "name"}} checked{{end}}><span>Name</span></label>
+    <label><input class="sort-input" type="radio" name="sort" value="size"{{if eq .Sort "size"}} checked{{end}}><span>Size</span></label>
+    <label><input class="sort-input" type="radio" name="sort" value="updated"{{if eq .Sort "updated"}} checked{{end}}><span>Updated</span></label>
+  </fieldset>
+  <button class="button secondary js-hide" type="submit">Search</button>
 </form>
 
-<section class="panel">
-  {{template "fileTable" .}}
-</section>
+{{template "results" .}}
 {{end}}

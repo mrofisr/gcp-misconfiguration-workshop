@@ -1,22 +1,39 @@
 {{define "content"}}
 {{template "flash" .}}
-<section class="page-head">
+<header class="page-head">
   <div>
-    <p class="eyebrow">Editors only</p>
-    <h1>Upload a file</h1>
-    <p class="lede">Maximum size is 10 MiB. Please upload only fake sample data: this is a workshop portal.</p>
+    <p class="crumb">Editors only</p>
+    <h1 tabindex="-1">Upload a file</h1>
+    <p class="lede">One file, up to 10 MiB. Upload only fake sample data: this portal is a workshop lab.</p>
+  </div>
+</header>
+
+{{if .Uploaded}}
+<section class="panel narrow done" role="status">
+  <svg class="icon icon-lg done-icon" aria-hidden="true"><use href="#i-check"/></svg>
+  <h2 tabindex="-1" data-autofocus>Uploaded <span class="mono break">{{.Uploaded}}</span>.</h2>
+  <div class="button-row">
+    <a class="button" href="/file?name={{.Uploaded}}" hx-get="/file?name={{.Uploaded}}" hx-target="#main" hx-push-url="true">Open {{.Uploaded}}</a>
+    <a class="button secondary" href="/upload" hx-get="/upload" hx-target="#main" hx-push-url="true">Upload another file</a>
   </div>
 </section>
-
-<section class="panel narrow">
-  <form method="post" action="/upload" enctype="multipart/form-data"
-        hx-post="/upload" hx-target="#main" hx-encoding="multipart/form-data">
-    <label class="field">
-      <span>File</span>
-      <input type="file" name="file" required>
-    </label>
-    <button class="button" type="submit">Upload</button>
-  </form>
-  <p class="hint">Files over 10 MiB are refused and nothing is stored.</p>
-</section>
+{{else}}
+<form class="panel narrow upload" method="post" action="/upload" enctype="multipart/form-data"
+      hx-post="/upload" hx-target="#main" hx-encoding="multipart/form-data" hx-disabled-elt="find button" data-upload>
+  <label class="dropzone{{if .UploadError}} has-error{{end}}" data-dropzone>
+    <input class="file-input" type="file" name="file" required aria-describedby="file-hint file-error"{{if .UploadError}} aria-invalid="true" data-autofocus{{end}}>
+    <svg class="icon dz-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+    <span class="dz-title">Choose a file or drop it here</span>
+    <span class="dz-hint" id="file-hint">Up to 10 MiB</span>
+  </label>
+  <div class="picked" data-picked hidden>
+    <span class="badge" data-picked-badge></span>
+    <span class="mono break" data-picked-name></span>
+    <span class="muted num" data-picked-size></span>
+  </div>
+  <p id="file-error" class="field-error" role="alert"{{if not .UploadError}} hidden{{end}}>{{.UploadError}}</p>
+  <progress class="upload-progress" max="100" value="0" data-progress hidden>Uploading</progress>
+  <button class="button" type="submit" data-upload-submit><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Upload file</button>
+</form>
+{{end}}
 {{end}}

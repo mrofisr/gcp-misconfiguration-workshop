@@ -1,5 +1,5 @@
-// Package auth holds the portal's demo identities, signed sessions, and
-// route guards.
+// Package auth holds the portal's accounts, password checks, signed
+// sessions, sign-in throttling, and route guards.
 package auth
 
 import (
@@ -8,12 +8,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Role is what a demo user may do.
+// Role is what an account may do.
 type Role string
 
 const (
@@ -29,7 +30,7 @@ const CookieName = "portal_session"
 // SessionTTL is how long a session stays valid after sign-in.
 const SessionTTL = 8 * time.Hour
 
-// User is one demo identity.
+// User is a signed-in identity.
 type User struct {
 	Name string
 	Role Role
@@ -38,31 +39,17 @@ type User struct {
 // CanEdit reports whether the user may upload and delete.
 func (u User) CanEdit() bool { return u.Role == Editor }
 
-// DemoUsers is the fixed list shown on the sign-in page.
-var DemoUsers = []User{
-	{Name: "ayu", Role: Editor},
-	{Name: "bima", Role: Viewer},
-}
-
-// LookupDemoUser returns the demo user with that name.
-func LookupDemoUser(name string) (User, bool) {
-	for _, user := range DemoUsers {
-		if user.Name == name {
-			return user, true
-		}
-	}
-	return User{}, false
-}
-
 // Sessions signs and verifies session cookies with an HMAC-SHA256 key.
 type Sessions struct {
-	key []byte
-	now func() time.Time
+	key      []byte
+	accounts *Accounts
+	now      func() time.Time
 }
 
-// NewSessions returns a session codec using key.
-func NewSessions(key []byte) *Sessions {
-	return &Sessions{key: append([]byte(nil), key...), now: time.Now}
+// NewSessions returns a session codec using key. A session is valid only for
+// an account in accounts with the same role.
+func NewSessions(key []byte, accounts *Accounts) *Sessions {
+	return &Sessions{key: append([]byte(nil), key...), accounts: accounts, now: time.Now}
 }
 
 // SetClock replaces the clock; tests use it to check expiry.
@@ -74,8 +61,10 @@ func (s *Sessions) Encode(user User) string {
 	return b64(payload) + "." + b64(string(s.sign(payload)))
 }
 
-// Decode verifies value and returns its user. Tampered, expired, or unknown
-// sessions return false.
+// Decode verifies value and returns its user. Tampered or expired sessions,
+// and sessions for an account that no longer exists or whose role changed,
+// return false. Anyone holding the session key can still sign a valid
+// cookie without a password: that is why the key must stay secret.
 func (s *Sessions) Decode(value string) (User, bool) {
 	encodedPayload, encodedSig, ok := strings.Cut(value, ".")
 	if !ok {
@@ -102,7 +91,7 @@ func (s *Sessions) Decode(value string) (User, bool) {
 	if age < 0 || age > SessionTTL {
 		return User{}, false
 	}
-	user, ok := LookupDemoUser(parts[0])
+	user, ok := s.accounts.Lookup(parts[0])
 	if !ok || string(user.Role) != parts[1] {
 		return User{}, false
 	}
@@ -176,7 +165,8 @@ func UserFrom(ctx context.Context) (User, bool) {
 const LoginPath = "/login"
 
 // RequireUser lets only signed-in users through. Browsers are redirected to
-// the sign-in page; HTMX requests get 401 with HX-Redirect.
+// the sign-in page, with the page they asked for in "next" on GET; HTMX
+// requests get 401 with HX-Redirect.
 func RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := UserFrom(r.Context()); !ok {
@@ -185,7 +175,11 @@ func RequireUser(next http.Handler) http.Handler {
 				http.Error(w, "sign in required", http.StatusUnauthorized)
 				return
 			}
-			http.Redirect(w, r, LoginPath, http.StatusSeeOther)
+			target := LoginPath
+			if r.Method == http.MethodGet && r.URL.RequestURI() != "/" {
+				target += "?next=" + url.QueryEscape(r.URL.RequestURI())
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		next.ServeHTTP(w, r)

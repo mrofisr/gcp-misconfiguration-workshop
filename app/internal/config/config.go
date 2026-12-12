@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"app/internal/auth"
 )
 
 // DevSessionKey is the fixed key used only in development mode. It is public
@@ -20,6 +22,11 @@ type Config struct {
 	BucketName string
 	SessionKey []byte
 	Port       string
+	// Accounts are the identities that may sign in: PORTAL_ACCOUNTS, or the
+	// fixed dev accounts in development mode when it is unset.
+	Accounts *auth.Accounts
+	// DevAccounts is true when the fixed dev accounts are in use.
+	DevAccounts bool
 }
 
 // Load reads settings through getenv (os.Getenv in production) and fails fast
@@ -49,6 +56,16 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, fmt.Sprintf("SESSION_KEY must be at least %d bytes", MinSessionKeyBytes))
 	}
 	cfg.SessionKey = []byte(key)
+
+	accounts := getenv("PORTAL_ACCOUNTS")
+	if strings.TrimSpace(accounts) == "" && cfg.Dev {
+		cfg.Accounts = auth.DevAccounts()
+		cfg.DevAccounts = true
+	} else if parsed, err := auth.ParseAccounts(accounts); err != nil {
+		problems = append(problems, err.Error())
+	} else {
+		cfg.Accounts = parsed
+	}
 
 	if len(problems) > 0 {
 		return Config{}, errors.New("invalid configuration: " + strings.Join(problems, "; "))

@@ -25,30 +25,65 @@ var staticFiles embed.FS
 
 // ViewData is the shared data passed to every page or fragment.
 type ViewData struct {
-	AppName   string
-	Title     string
-	Active    string
-	User      auth.User
-	SignedIn  bool
-	CanEdit   bool
-	Dev       bool
-	Bucket    string
-	Flash     string
-	Count     int
-	Total     string
-	Recent    []storage.Object
-	Files     []storage.Object
-	Query     string
-	Sort      string
-	File      storage.Object
-	Preview   string
-	Binary    bool
-	Entries   []ActivityEntry
-	DemoUsers []auth.User
+	AppName  string
+	Title    string
+	Active   string
+	User     auth.User
+	SignedIn bool
+	CanEdit  bool
+	Dev      bool
+	Bucket   string
+	Flash    string
+	Count    int
+	Total    string
+	Recent   []storage.Object
+	Files    []storage.Object
+	Query    string
+	Sort     string
+	File     storage.Object
+	Preview  string
+	Binary   bool
+	Entries  []ActivityEntry
+	// Sign-in page.
+	LoginError     string
+	LoginUsername  string
+	Next           string
+	DevCredentials []auth.DevCredential
+
+	// Fragment is set for HTMX requests; NavOOB also swaps the nav out of
+	// band so its current-page mark follows a partial navigation.
+	Fragment bool
+	NavOOB   bool
+	// Now is the render time, for relative times.
+	Now time.Time
+
+	Kinds       []KindShare
+	Uploaded    string
+	UploadError string
+
+	// File detail preview: PreviewKind is csv, text, image, toolarge-image
+	// or binary.
+	PreviewKind string
+	Lines       []string
+	Truncated   bool
+	CSV         *CSVPreview
+	IsCSV       bool
+	ViewRaw     bool
+	ImageURI    template.URL
 }
 
 var templateFuncs = template.FuncMap{
 	"humanSize": humanSize,
+	"kind":      kindOf,
+	"ago":       ago,
+	"initials":  initials,
+	"highlight": highlight,
+	"slug":      slug,
+	"pct":       pct,
+	"inc":       func(i int) int { return i + 1 },
+	"iso": func(t time.Time) string {
+		return t.UTC().Format(time.RFC3339)
+	},
 	"formatTime": func(t time.Time) string {
 		if t.IsZero() {
 			return "unknown"
@@ -93,6 +128,13 @@ func (s *Server) loadTemplates() error {
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, view string, data ViewData) {
+	s.renderStatus(w, r, view, data, http.StatusOK)
+}
+
+// renderStatus renders view with status. HTMX requests get the "fragment"
+// template: the page title, the content and, when the request targets #main
+// (or names no target), the nav swapped out of band.
+func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, view string, data ViewData, status int) {
 	page, ok := s.pages[view]
 	if !ok {
 		http.Error(w, "unknown view", http.StatusInternalServerError)
@@ -102,6 +144,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, view string, dat
 	data.AppName = AppName
 	data.Dev = s.opts.Dev
 	data.Active = view
+	data.Now = s.now()
 	if user, ok := auth.UserFrom(r.Context()); ok {
 		data.User = user
 		data.SignedIn = true
@@ -114,7 +157,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, view string, dat
 
 	templateName := "layout"
 	if r.Header.Get("HX-Request") == "true" {
-		templateName = "content"
+		templateName = "fragment"
+		data.Fragment = true
+		target := r.Header.Get("HX-Target")
+		data.NavOOB = target == "" || target == "main"
 	}
 
 	var buf bytes.Buffer
@@ -124,6 +170,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, view string, dat
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)
 }
 

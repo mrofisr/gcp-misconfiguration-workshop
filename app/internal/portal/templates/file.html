@@ -1,27 +1,67 @@
 {{define "content"}}
 {{template "flash" .}}
-<section class="page-head">
-  <div>
-    <p class="eyebrow">Document</p>
-    <h1 class="break">{{.File.Name}}</h1>
-    <p class="lede">
-      {{humanSize .File.Size}}
-      {{if .File.ContentType}} · {{.File.ContentType}}{{end}}
-      · updated {{formatTime .File.Updated}}
+<header class="page-head">
+  <div class="doc-head">
+    <p class="crumb"><a class="back-link" href="/files" hx-get="/files" hx-target="#main" hx-push-url="true"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Back to files</a></p>
+    <h1 tabindex="-1" class="doc-title">{{template "badge" (kind .File.Name .File.ContentType)}}<span class="mono break">{{.File.Name}}</span></h1>
+    <p class="meta">
+      <span class="num">{{humanSize .File.Size}}</span>
+      <span>{{if .File.ContentType}}{{.File.ContentType}}{{else}}unknown type{{end}}</span>
+      <span>updated <time datetime="{{iso .File.Updated}}" title="{{formatTime .File.Updated}}">{{ago .File.Updated .Now}}</time></span>
     </p>
   </div>
-  <a class="button" href="/download?name={{.File.Name}}">Download</a>
-</section>
+  <a class="button" href="/download?name={{.File.Name}}" aria-label="Download file {{.File.Name}}"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download file</a>
+</header>
 
-<section class="panel">
+<section class="panel preview" aria-labelledby="preview-title">
   <div class="panel-head">
-    <h2>Preview</h2>
-    <a href="/files" hx-get="/files" hx-target="#main" hx-push-url="true">Back to files</a>
+    <h2 id="preview-title">Preview</h2>
+    {{if .IsCSV}}
+    <div class="switch" role="group" aria-label="Preview format">
+      <a href="/file?name={{.File.Name}}" hx-get="/file?name={{.File.Name}}" hx-target="#main" hx-replace-url="true"{{if not .ViewRaw}} aria-current="true"{{end}}>Table</a>
+      <a href="/file?name={{.File.Name}}&amp;view=raw" hx-get="/file?name={{.File.Name}}&amp;view=raw" hx-target="#main" hx-replace-url="true"{{if .ViewRaw}} aria-current="true"{{end}}>Raw text</a>
+    </div>
+    {{end}}
   </div>
-  {{if .Binary}}
-    <p class="empty">Binary file — preview unavailable. Use Download to open it locally.</p>
+
+  {{if eq .PreviewKind "csv"}}
+    {{with .CSV}}
+    {{range .Notes}}<p class="note">{{.}}</p>{{end}}
+    <div class="table-wrap csv-wrap">
+      <table class="csv">
+        <thead>
+          <tr>
+            <th scope="col" class="rownum"><span class="visually-hidden">Row</span></th>
+            {{range .Header}}<th scope="col"{{if .Num}} class="num"{{end}}>{{.Text}}</th>{{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $row := .Rows}}
+          <tr>
+            <td class="rownum">{{inc $i}}</td>
+            {{range $row}}<td{{if .Num}} class="num"{{end}}>{{.Text}}</td>{{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">{{if lt .Shown .Total}}Showing {{.Shown}} of {{.Total}} rows.{{else}}{{.Total}} {{if eq .Total 1}}row{{else}}rows{{end}}.{{end}}{{if $.Truncated}} Rows come from the first 64 KiB of the file.{{end}}</p>
+    {{end}}
+  {{else if eq .PreviewKind "text"}}
+    <ol class="code">{{range .Lines}}<li><span>{{.}}</span></li>{{end}}</ol>
+    {{if .Truncated}}<p class="hint">Preview stops at 64 KiB. Download the file to see the rest.</p>{{end}}
+  {{else if eq .PreviewKind "image"}}
+    <figure class="image-frame"><img src="{{.ImageURI}}" alt="Preview of {{.File.Name}}"></figure>
+  {{else if eq .PreviewKind "toolarge-image"}}
+    <div class="empty">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="#i-file"/></svg>
+      <p>This image is larger than 1 MiB, so it isn't previewed. Download the file to open it.</p>
+    </div>
   {{else}}
-    <pre class="preview">{{.Preview}}</pre>
+    <div class="empty">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="#i-file"/></svg>
+      <p>Binary file — preview unavailable. Download the file to open it locally.</p>
+    </div>
   {{end}}
 </section>
 {{end}}

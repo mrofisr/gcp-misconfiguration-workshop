@@ -1,6 +1,6 @@
 # IAM (the portal's robot)
 
-**Why the portal uses it:** the portal runs as a robot user (a service account). The robot's permissions decide what the portal can touch in your project. It needs to read and write documents in one bucket and read one secret, nothing more.
+**Why the portal uses it:** the portal runs as a robot user (a service account). The robot's permissions decide what the portal can touch in your project. It needs to read and write documents in one bucket and read two secrets (the login-cookie key and the accounts), nothing more.
 
 Values below come from `make lab:info`: `<project>`, `<runtime_service_account>`.
 
@@ -26,7 +26,7 @@ gcloud projects get-iam-policy <project> --flatten="bindings[].members" --filter
 gcloud projects remove-iam-policy-binding <project> --member=serviceAccount:<runtime_service_account> --role=roles/owner --format=none
 ```
 
-After the fix, open the portal, sign in as `ayu`, and upload or download a file. It still works, which proves Owner was never needed.
+After the fix, open the portal, sign in as `ayu` (the password is in `make lab:passwords`), and upload or download a file. It still works, which proves Owner was never needed.
 
 **Terraform change:** in `terraform/iam.tf`, delete the whole block that follows `# lab-misconfig: IAM-1`, including the marker line:
 

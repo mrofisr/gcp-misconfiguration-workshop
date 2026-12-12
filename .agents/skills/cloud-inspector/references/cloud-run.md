@@ -8,7 +8,7 @@ Values below come from `make lab:info`: `<project>`, `<region>`, `<service_name>
 
 - **Title:** Portal is public on the internet
 - **Status:** always INFO, never a failure, never counted in the score
-- **Plain language:** Anyone can open the portal's web address. That is on purpose: the portal is a website, and its own sign-in protects the documents. "Public" is only a problem when it is an accident, as in GCS-1, SM-1, and AR-1.
+- **Plain language:** Anyone can open the portal's web address. That is on purpose: the portal is a website, and its own sign-in protects the documents. "Public" is only a problem when it is an accident, as in GCS-1 and AR-1.
 - **Analogy:** A shop's front door is meant to be open to customers. The stockroom is not.
 
 **Check (read-only):**
