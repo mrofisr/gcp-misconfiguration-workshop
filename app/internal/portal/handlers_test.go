@@ -319,6 +319,10 @@ func TestSignInFailures(t *testing.T) {
 	if strings.Contains(server.logs.String(), "nope") {
 		t.Errorf("a log line contains the submitted password")
 	}
+	login(server, "hunter2-typed-in-the-wrong-box", "x", nil)
+	if strings.Contains(server.logs.String(), "hunter2") {
+		t.Errorf("a log line contains a username that is not an account")
+	}
 	if !strings.Contains(server.logs.String(), `"message":"sign-in failed"`) || !strings.Contains(server.logs.String(), `"reason":"unknown"`) {
 		t.Errorf("failed sign-ins are not logged")
 	}

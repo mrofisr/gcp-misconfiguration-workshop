@@ -59,7 +59,15 @@ func (t *Throttle) Blocked(key string) (time.Duration, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	entry := t.current(key)
-	if entry == nil || entry.failures < t.max {
+	if entry == nil {
+		// Fail closed: when the table is full of locked keys, a key that
+		// cannot be tracked is treated as locked rather than unlimited.
+		if len(t.entries) >= t.limit && !t.hasEvictable() {
+			return t.window, true
+		}
+		return 0, false
+	}
+	if entry.failures < t.max {
 		return 0, false
 	}
 	return entry.first.Add(t.window).Sub(t.now()), true
@@ -71,8 +79,8 @@ func (t *Throttle) Fail(key string) {
 	defer t.mu.Unlock()
 	entry := t.current(key)
 	if entry == nil {
-		if len(t.entries) >= t.limit {
-			t.dropOldest()
+		if len(t.entries) >= t.limit && !t.dropOldest() {
+			return
 		}
 		entry = &throttleEntry{first: t.now()}
 		t.entries[key] = entry
@@ -107,19 +115,44 @@ func (t *Throttle) current(key string) *throttleEntry {
 	return entry
 }
 
-func (t *Throttle) dropOldest() {
+// dropOldest frees a slot by removing the oldest key that is not locked, so
+// flooding the table can never unlock a key early. It reports false when
+// every key is locked.
+func (t *Throttle) dropOldest() bool {
 	var oldestKey string
 	var oldest time.Time
 	for key, entry := range t.entries {
+		if t.now().Sub(entry.first) >= t.window {
+			delete(t.entries, key)
+			return true
+		}
+		if entry.failures >= t.max {
+			continue
+		}
 		if oldestKey == "" || entry.first.Before(oldest) {
 			oldestKey, oldest = key, entry.first
 		}
 	}
+	if oldestKey == "" {
+		return false
+	}
 	delete(t.entries, oldestKey)
+	return true
 }
 
-// DeviceCookieName marks a browser that has signed in before, so its failed
-// attempts are counted apart from everyone else behind the same IP.
+func (t *Throttle) hasEvictable() bool {
+	for _, entry := range t.entries {
+		if entry.failures < t.max || t.now().Sub(entry.first) >= t.window {
+			return true
+		}
+	}
+	return false
+}
+
+// DeviceCookieName marks a browser where an account has signed in before.
+// Failed attempts for that same account from that browser are counted apart
+// from everyone else behind the same IP. The cookie is bound to the account,
+// so signing in as one user never buys extra attempts against another.
 const DeviceCookieName = "portal_device"
 
 // DeviceTTL is how long a device cookie lasts.
@@ -127,18 +160,20 @@ const DeviceTTL = 30 * 24 * time.Hour
 
 const devicePrefix = "device|"
 
-// SetDeviceCookie gives the browser a signed device ID after a successful
-// sign-in. It keeps an existing valid one.
-func (s *Sessions) SetDeviceCookie(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.DeviceID(r)
-	if !ok {
+// SetDeviceCookie gives the browser a signed device ID for username after a
+// successful sign-in. It keeps an existing valid one for the same account.
+func (s *Sessions) SetDeviceCookie(w http.ResponseWriter, r *http.Request, username string) {
+	username = normalizeUsername(username)
+	id, owner, ok := s.DeviceID(r)
+	if !ok || owner != username {
 		raw := make([]byte, 16)
 		_, _ = rand.Read(raw)
 		id = base64.RawURLEncoding.EncodeToString(raw)
 	}
+	payload := id + "|" + username
 	http.SetCookie(w, &http.Cookie{
 		Name:     DeviceCookieName,
-		Value:    id + "." + b64(string(s.sign(devicePrefix+id))),
+		Value:    b64(payload) + "." + b64(string(s.sign(devicePrefix+payload))),
 		Path:     "/",
 		MaxAge:   int(DeviceTTL / time.Second),
 		HttpOnly: true,
@@ -147,27 +182,37 @@ func (s *Sessions) SetDeviceCookie(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DeviceID returns the request's device ID when its cookie is validly signed.
-func (s *Sessions) DeviceID(r *http.Request) (string, bool) {
+// DeviceID returns the request's device ID and the account it belongs to
+// when its cookie is validly signed.
+func (s *Sessions) DeviceID(r *http.Request) (id, username string, ok bool) {
 	cookie, err := r.Cookie(DeviceCookieName)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
-	id, encodedSig, ok := strings.Cut(cookie.Value, ".")
-	if !ok || id == "" {
-		return "", false
+	encodedPayload, encodedSig, found := strings.Cut(cookie.Value, ".")
+	if !found {
+		return "", "", false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(encodedPayload)
+	if err != nil {
+		return "", "", false
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(encodedSig)
-	if err != nil || !hmac.Equal(sig, s.sign(devicePrefix+id)) {
-		return "", false
+	if err != nil || !hmac.Equal(sig, s.sign(devicePrefix+string(payload))) {
+		return "", "", false
 	}
-	return id, true
+	id, username, found = strings.Cut(string(payload), "|")
+	if !found || id == "" || username == "" {
+		return "", "", false
+	}
+	return id, username, true
 }
 
-// ClientKey identifies who is signing in: the signed device cookie when there
-// is one, otherwise the client IP.
-func (s *Sessions) ClientKey(r *http.Request) string {
-	if id, ok := s.DeviceID(r); ok {
+// ClientKey identifies who is trying to sign in as username: the signed
+// device cookie when that same account signed in on it before, otherwise the
+// client IP.
+func (s *Sessions) ClientKey(r *http.Request, username string) string {
+	if id, owner, ok := s.DeviceID(r); ok && owner == normalizeUsername(username) {
 		return "device:" + id
 	}
 	return "ip:" + ClientIP(r)

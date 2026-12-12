@@ -435,7 +435,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := strings.ToLower(username) + "|" + s.sessions.ClientKey(r)
+	key := strings.ToLower(username) + "|" + s.sessions.ClientKey(r, username)
 	if wait, blocked := s.throttle.Blocked(key); blocked {
 		minutes := int(math.Ceil(wait.Minutes()))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
@@ -462,7 +462,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	s.throttle.Clear(key)
 	s.sessions.SetCookie(w, r, user)
-	s.sessions.SetDeviceCookie(w, r)
+	s.sessions.SetDeviceCookie(w, r, user.Name)
 	s.activity.Add(user.Name, "signed in", string(user.Role))
 
 	target := auth.SafeNext(next)
@@ -474,11 +474,12 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 // logSignInFailed records a failed sign-in for Cloud Logging. It never logs
-// the password.
+// the password, and it logs the username only when it is a configured
+// account: people sometimes type their password into the username field.
 func (s *Server) logSignInFailed(r *http.Request, username, reason string) {
-	name := strings.ToLower(username)
-	if len(name) > 64 {
-		name = name[:64]
+	name := "(not an account)"
+	if user, ok := s.opts.Accounts.Lookup(username); ok {
+		name = user.Name
 	}
 	s.logger.WarnContext(r.Context(), "sign-in failed", "username", name, "reason", reason)
 }
